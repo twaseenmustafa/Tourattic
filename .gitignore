@@ -1,7 +1,6 @@
-# Secrets. Only .env.example belongs in the repo.
+# Secrets never belong in the repo.
 .env
 .env.*
-!.env.example
 *.pem
 
 # Installed and built
@@ -10,7 +9,6 @@ node_modules/
 out/
 build/
 coverage/
-.vercel
 next-env.d.ts
 *.tsbuildinfo
 *.log

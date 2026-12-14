@@ -18,9 +18,9 @@ export async function timedFetch(url, init = {}, ms = 15_000, code = "timeout") 
 // Service-role client: bypasses RLS. Server only; every table denies the public API roles.
 export function db() {
   if (!client) {
-    const url = process.env.SUPABASE_URL;
-    const secret = process.env.SUPABASE_SECRET_KEY;
-    if (!url || !secret) throw new Error("SUPABASE_URL and SUPABASE_SECRET_KEY must be set");
+    const url = process.env.DB_URL;
+    const secret = process.env.DB_SECRET_KEY;
+    if (!url || !secret) throw new Error("DB_URL and DB_SECRET_KEY must be set");
     client = createClient(url, secret, {
       auth: { persistSession: false, autoRefreshToken: false },
       global: { fetch: (input, init) => timedFetch(input, init) },

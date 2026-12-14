@@ -12,7 +12,7 @@ export const GET = route(async (_req, { params }) => {
   await viewer(trip);
   const membersQuery = must(db().from("members").select("id, display_name").eq("trip_id", trip.id).order("created_at"));
   membersQuery.catch(() => {}); // awaited below; a media error must not leave this one unhandled
-  // Supabase caps each response (1000 rows by default), so page through.
+  // The database API caps each response (1000 rows by default), so page through.
   const media = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await db()

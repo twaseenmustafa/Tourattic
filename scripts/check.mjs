@@ -1,4 +1,4 @@
-// npm run check — verifies .env.local, the Supabase tables and the Google OAuth client. Prints ✓/✗ lines to paste back.
+// npm run check — verifies .env.local, the database tables and the Google OAuth client. Prints ✓/✗ lines to paste back.
 import { existsSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 
@@ -12,17 +12,17 @@ if (!existsSync(".env.local")) {
 process.loadEnvFile(".env.local");
 const env = process.env;
 
-for (const k of ["APP_ORIGIN", "SUPABASE_URL", "SUPABASE_SECRET_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]) if (!env[k]) bad(`${k} is empty`);
+for (const k of ["APP_ORIGIN", "DB_URL", "DB_SECRET_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]) if (!env[k]) bad(`${k} is empty`);
 for (const k of ["TOKEN_ENC_KEY", "SESSION_SECRET"]) Buffer.from(env[k] || "", "base64").length === 32 ? ok(`${k} is a 32-byte key`) : bad(`${k} must be 32 random bytes (base64)`);
 if (env.GOOGLE_CLIENT_ID && !env.GOOGLE_CLIENT_ID.endsWith(".apps.googleusercontent.com")) bad("GOOGLE_CLIENT_ID should end with .apps.googleusercontent.com");
 
-if (env.SUPABASE_SECRET_KEY?.startsWith("sb_publishable_")) {
-  bad("SUPABASE_SECRET_KEY holds the PUBLISHABLE key. Copy the one under 'Secret keys' (starts with sb_secret_)");
-} else if (env.SUPABASE_URL && env.SUPABASE_SECRET_KEY) {
-  const db = createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, { auth: { persistSession: false }, global: { fetch: (u, o) => fetch(u, { ...o, signal: AbortSignal.timeout(15_000) }) } });
+if (env.DB_SECRET_KEY?.startsWith("sb_publishable_")) {
+  bad("DB_SECRET_KEY holds the PUBLIC key. Use the secret server key");
+} else if (env.DB_URL && env.DB_SECRET_KEY) {
+  const db = createClient(env.DB_URL, env.DB_SECRET_KEY, { auth: { persistSession: false }, global: { fetch: (u, o) => fetch(u, { ...o, signal: AbortSignal.timeout(15_000) }) } });
   for (const t of ["owners", "trips", "members", "media", "activity"]) {
     const { error } = await db.from(t).select("id").limit(1);
-    error ? bad(`Supabase table ${t}: ${error.message || error.code} (are the SQL files in supabase/migrations applied?)`) : ok(`Supabase table ${t} exists`);
+    error ? bad(`Database table ${t}: ${error.message || error.code} (are the SQL files in the database folder applied?)`) : ok(`Database table ${t} exists`);
   }
 }
 

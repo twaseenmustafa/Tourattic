@@ -82,7 +82,7 @@ sequenceDiagram
 |---|---|
 | Website and server | [Next.js 16](https://nextjs.org) and React 19, plain JavaScript |
 | Photos | Google Drive API v3, with the small `drive.file` permission only |
-| Names, trips and limits | Postgres on [Supabase](https://supabase.com), reached from the server only |
+| Names, trips and limits | A Postgres database, reached from the server only |
 | Smaller photos | [MozJPEG in WebAssembly](https://github.com/jamsinclair/jSquash), in a Web Worker |
 | ZIP files | [client-zip](https://github.com/Touffy/client-zip) in a service worker, so a big trip does not fill the memory |
 
@@ -101,7 +101,7 @@ src/app
 ├─ hooks/  utils/       Upload queue, compressor, ZIP
 └─ workers/             The compressor's worker
 public/                 Drawings, example photos, ZIP service worker
-supabase/migrations/    Database tables, run in order
+database/               Database tables, run in order
 scripts/                Setup and check
 tests/                  Tests for uploads, compression and trip logic
 ```
@@ -110,7 +110,7 @@ tests/                  Tests for uploads, compression and trip logic
 
 ## Run it yourself
 
-You need [Node.js](https://nodejs.org) 22.1 or newer, a free [Supabase](https://supabase.com) project and a [Google Cloud](https://console.cloud.google.com) project.
+You need [Node.js](https://nodejs.org) 22.1 or newer, a Postgres database and a [Google Cloud](https://console.cloud.google.com) project.
 
 ```bash
 git clone https://github.com/twaseenmustafa/Tourattic.git
@@ -119,11 +119,13 @@ npm install
 ```
 
 <details>
-<summary><b>1. Supabase: make the tables</b></summary>
+<summary><b>1. Database: make the tables</b></summary>
 
-Open the SQL Editor in your project. Run the files in [`supabase/migrations`](supabase/migrations) one by one, in the order of their names.
+Any Postgres works if it has a [PostgREST](https://postgrest.org) API at `/rest/v1` and the roles `anon`, `authenticated` and `service_role`. Some hosted ones come like this.
 
-Then copy two values: the **Project URL**, and the **secret key** from Project Settings → API Keys (it starts with `sb_secret_`).
+Run the files in [`database`](database) one by one, in the order of their names. Then copy two values: the **address** of the API, and its **secret server key**.
+
+Want a different kind of database? The connection is made in one place, [`db.js`](src/app/lib/server/db.js), and the queries are in `src/app/api` and `src/app/lib/server`.
 
 </details>
 
@@ -142,7 +144,7 @@ Then copy two values: the **Project URL**, and the **secret key** from Project S
 
 </details>
 
-Now let the setup ask for those four values. It makes the other keys by itself, writes `.env.local`, and checks that everything answers:
+Now let the setup ask for those four values. It makes the other keys by itself, saves them in a private file that git ignores, and checks that everything answers:
 
 ```bash
 npm run setup
@@ -153,7 +155,7 @@ Open <http://localhost:3000>.
 
 | Command | What it does |
 |---|---|
-| `npm run setup` | Asks for your values, writes `.env.local`, checks it |
+| `npm run setup` | Asks for your values, saves them, checks them |
 | `npm run check` | Checks the database and the Google client again |
 | `npm run dev` | Starts the app while you work on it |
 | `npm test` | Runs the tests |
@@ -161,33 +163,17 @@ Open <http://localhost:3000>.
 
 ## Put it online
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftwaseenmustafa%2FTourattic&env=APP_ORIGIN,SUPABASE_URL,SUPABASE_SECRET_KEY,GOOGLE_CLIENT_ID,GOOGLE_CLIENT_SECRET,TOKEN_ENC_KEY,SESSION_SECRET&envDescription=What%20each%20value%20is&envLink=https%3A%2F%2Fgithub.com%2Ftwaseenmustafa%2FTourattic%23put-it-online)
+Tourattic is a normal Next.js app, so it runs anywhere that runs Node.js.
 
-1. Add these values in Vercel, under Settings → Environment Variables:
+1. Give your host the same settings that `npm run setup` made, but leave out `SHARE_ORIGIN` and `ALLOWED_ORIGINS`. They are only for phone tests at home.
+2. Change `APP_ORIGIN` to your own address, like `https://trips.example.com`, with no `/` at the end.
+3. In Google Cloud, add `https://trips.example.com/api/auth/google/callback` as a second redirect address.
+4. Run `npm run build`, then `npm start`.
 
-   | Name | Value |
-   |---|---|
-   | `APP_ORIGIN` | Your address, like `https://your-app.vercel.app`, with no `/` at the end |
-   | `SUPABASE_URL` | From Supabase |
-   | `SUPABASE_SECRET_KEY` | From Supabase, starts with `sb_secret_` |
-   | `GOOGLE_CLIENT_ID` | From Google |
-   | `GOOGLE_CLIENT_SECRET` | From Google |
-   | `TOKEN_ENC_KEY` | 32 random bytes. Never change it later, or makers must sign in again |
-   | `SESSION_SECRET` | 32 other random bytes |
+> [!TIP]
+> Put the app close to its database. They talk a lot, so this matters more for speed than anything else.
 
-   Make each random value with:
-
-   ```bash
-   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
-   ```
-
-2. In Google Cloud, add `https://your-app.vercel.app/api/auth/google/callback` as a second redirect address.
-3. Deploy again, so the app reads the new values.
-
-> [!NOTE]
-> `vercel.json` runs the server in US East (`iad1`). If your Supabase project is in another part of the world, change `regions` to the closest one. The app talks to the database a lot, so this matters more than anything else for speed.
-
-**How much can it take?** Uploads cost the server almost nothing, because photos go straight to Google. Looking at photos and saving them does go through the server. Vercel's free plan includes [10 GB of that a month](https://vercel.com/docs/plans/hobby), which is fine for a few groups of friends. For more, use a paid plan or your own server.
+Uploads cost your server almost nothing, because photos go straight to Google. Looking at photos and saving them does go through it, so that is the traffic to plan for.
 
 ## Security
 

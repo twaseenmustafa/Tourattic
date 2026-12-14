@@ -1,5 +1,5 @@
 // npm run setup — asks for 4 values, generates the two secret keys, writes .env.local, then runs the checks.
-// Secrets stay on this computer: nothing is sent anywhere except the Supabase/Google checks.
+// Secrets stay on this computer: nothing is sent anywhere except the database and Google checks.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { randomBytes } from "node:crypto";
@@ -20,8 +20,8 @@ async function ask(key, question) {
   if (a) env[key] = a;
 }
 console.log("Tourattic setup. Paste each value and press Enter.\n");
-await ask("SUPABASE_URL", "1/4 Supabase Project URL (Supabase > Project Settings > Data API, looks like https://xxxx.supabase.co)");
-await ask("SUPABASE_SECRET_KEY", "2/4 Supabase secret key (Project Settings > API Keys > Secret keys, starts with sb_secret_)");
+await ask("DB_URL", "1/4 Database address (the https address of its REST API, without /rest/v1)");
+await ask("DB_SECRET_KEY", "2/4 Database secret key (the server key, never the public one)");
 await ask("GOOGLE_CLIENT_ID", "3/4 Google OAuth Client ID (ends with .apps.googleusercontent.com)");
 await ask("GOOGLE_CLIENT_SECRET", "4/4 Google OAuth Client secret (starts with GOCSPX-)");
 rl.close();
@@ -36,7 +36,7 @@ const lan = Object.values(networkInterfaces()).flat().find((i) => i && i.family 
 if (lan && !env.ALLOWED_ORIGINS) env.ALLOWED_ORIGINS = `http://${lan.address}:3000`;
 if (lan && !env.SHARE_ORIGIN) env.SHARE_ORIGIN = `http://${lan.address}:3000`;
 
-const order = ["APP_ORIGIN", "SHARE_ORIGIN", "ALLOWED_ORIGINS", "SUPABASE_URL", "SUPABASE_SECRET_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "TOKEN_ENC_KEY", "SESSION_SECRET"];
+const order = ["APP_ORIGIN", "SHARE_ORIGIN", "ALLOWED_ORIGINS", "DB_URL", "DB_SECRET_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "TOKEN_ENC_KEY", "SESSION_SECRET"];
 const keys = [...new Set([...order, ...Object.keys(env)])].filter((k) => env[k] != null);
 writeFileSync(FILE, "# Written by npm run setup. Server-only secrets: never commit or share this file.\n" + keys.map((k) => `${k}=${env[k]}`).join("\n") + "\n");
 console.log(`\nSaved ${FILE}. Checking…\n`);

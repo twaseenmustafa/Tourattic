@@ -5,6 +5,6 @@ create view public.media_totals with (security_invoker = true) as
   group by trip_id, member_id;
 revoke all on public.media_totals from anon, authenticated;
 
--- Newer Supabase projects do not grant new tables to any API role, so give the server's role access explicitly.
+-- Some database hosts do not grant new tables to any API role, so give the server's role access explicitly.
 grant select, insert, update, delete on public.owners, public.trips, public.members, public.media, public.activity to service_role;
 grant select on public.media_totals to service_role;

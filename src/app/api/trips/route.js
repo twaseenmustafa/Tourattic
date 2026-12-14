@@ -1,0 +1,93 @@
+import { randomUUID } from "node:crypto";
+import { db, logActivity, must } from "@/app/lib/server/db";
+import { hashPin } from "@/app/lib/server/crypto";
+import { HttpError, createFolder, json, lookValue, newInviteCode, optionalDate, pinValue, rateLimit, readBody, requireOwner, rootFolder, route, shareOrigin, text } from "@/app/lib/server/trips";
+
+export const dynamic = "force-dynamic";
+
+export const FIELDS = "id, name, starts_on, ends_on, invite_code, pin_hash, uploads_open, expires_at, max_members, look, cover_media_id, created_at, owner_id, members(id, display_name, owner_id, created_at)";
+
+export const shape = (t, totals = [], covers = {}) => {
+  const perMember = {};
+  let stored = 0;
+  let original = 0;
+  let files = 0;
+  for (const m of totals) {
+    if (m.trip_id !== t.id) continue;
+    perMember[m.member_id] = Number(m.files);
+    files += Number(m.files);
+    stored += Number(m.stored_bytes);
+    original += Number(m.original_bytes);
+  }
+  return {
+    id: t.id,
+    code: t.invite_code,
+    name: t.name,
+    startsOn: t.starts_on,
+    endsOn: t.ends_on,
+    inviteUrl: `${shareOrigin()}/t/${t.invite_code}`,
+    hasPin: Boolean(t.pin_hash),
+    uploadsOpen: t.uploads_open,
+    expiresAt: t.expires_at,
+    maxMembers: t.max_members,
+    look: t.look === "photo" && !t.cover_media_id ? "hills" : t.look,
+    cover: t.cover_media_id || covers[t.id] || null,
+    files,
+    storedBytes: stored,
+    originalBytes: original,
+    members: (t.members || []).map((m) => ({ id: m.id, name: m.display_name, isMaker: m.owner_id === t.owner_id, files: perMember[m.id] || 0 })),
+  };
+};
+
+// Upload totals per trip and member, paged because the Data API caps each response at 1000 rows.
+export async function mediaTotals(tripIds) {
+  const rows = [];
+  for (let from = 0; tripIds.length; from += 1000) {
+    const { data, error } = await db().from("media_totals").select("*").in("trip_id", tripIds).order("trip_id").order("member_id").range(from, from + 999);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < 1000) break;
+  }
+  return rows;
+}
+
+// First photo of each trip, for the trip cards.
+export async function firstPhotos(tripIds) {
+  const rows = tripIds.length ? await must(db().from("trip_first_media").select("trip_id, id").in("trip_id", tripIds)) : [];
+  return Object.fromEntries(rows.map((r) => [r.trip_id, r.id]));
+}
+
+export const GET = route(async () => {
+  const ownerId = await requireOwner();
+  const { data, error } = await db().from("trips").select(FIELDS).eq("owner_id", ownerId).order("created_at", { ascending: false });
+  if (error) throw error;
+  const ids = data.map((t) => t.id);
+  const [totals, covers] = await Promise.all([mediaTotals(ids), firstPhotos(ids)]);
+  return json({ trips: data.map((t) => shape(t, totals, covers)) });
+});
+
+export const POST = route(async (req) => {
+  const ownerId = await requireOwner();
+  const body = await readBody(req);
+  const name = text(body.name, { max: 80, field: "Trip name" });
+  const startsOn = optionalDate(body.startsOn, "Start date");
+  const endsOn = optionalDate(body.endsOn, "End date");
+  if (startsOn && endsOn && endsOn < startsOn) throw new HttpError(400, "End date is before the start date.");
+  const pin = pinValue(body.pin);
+  const look = lookValue(body.look ?? "hills");
+
+  await rateLimit(`trips:${ownerId}`, 100, 3600, { message: "That is a lot of trips. Please wait an hour." });
+  const id = randomUUID();
+  const folderId = await createFolder(ownerId, name, await rootFolder(ownerId), { tvTrip: id });
+  const row = { id, owner_id: ownerId, name, starts_on: startsOn, ends_on: endsOn, drive_folder_id: folderId, look, pin_hash: pin && (await hashPin(pin)) };
+
+  for (let i = 0; i < 3; i++) {
+    const { data, error } = await db().from("trips").insert({ ...row, invite_code: newInviteCode() }).select(FIELDS).single();
+    if (!error) {
+      await logActivity("trip_created", { owner_id: ownerId, trip_id: id, detail: { name } });
+      return json({ trip: shape(data) }, 201);
+    }
+    if (error.code !== "23505") throw error; // retry only an invite-code collision
+  }
+  throw new Error("Could not create a unique invite code");
+});

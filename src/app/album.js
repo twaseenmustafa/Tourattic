@@ -1,0 +1,338 @@
+"use client";
+// Photos by day, the big photo, and the story of a day. Used by the trip page and by Photos.
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { ArrowRight, Check, ChevronLeft, ChevronUp, Download, Image as ImageIcon, Link2, Minus, Play, Plus, Trash2, X } from "lucide-react";
+import { Ask, Layer, Person, api, colourOf, firstLetter, formatBytes, glide, longDay, photoCount, shortDay, useLayer, useToast, weekday } from "./ui";
+
+const isVideo = (m) => m.mime.startsWith("video/");
+const shape = (m) => (m.width && m.height ? m.width / m.height : 1);
+const url = (m, v) => `/api/t/${m.code}/media/${m.id}${v ? `?v=${v}` : ""}`;
+
+/* ---------- small photos ---------- */
+
+// The photo in the middle of the page stays there while the photos around it change size.
+const middle = () => document.elementsFromPoint(innerWidth / 2, innerHeight / 2).find((e) => e.dataset.id);
+export function keepPlace(update, el = middle()) {
+  flushSync(update);
+  el?.scrollIntoView({ block: "center" });
+}
+
+const SIZES = ["small", "normal", "big"];
+// The album remembers the size. − and ＋ on a computer, two fingers on a phone.
+export function usePhotoSize() {
+  const [size, setSize] = useState("normal");
+  useEffect(() => {
+    const was = localStorage.getItem("tv-size");
+    if (SIZES.includes(was)) setSize(was);
+  }, []);
+  const step = (n) => {
+    const next = SIZES[SIZES.indexOf(size) + n];
+    if (!next) return;
+    localStorage.setItem("tv-size", next);
+    const el = middle();
+    glide(() => setSize(next), { from: el?.firstElementChild, to: () => (el?.scrollIntoView({ block: "center" }), el?.firstElementChild) });
+  };
+  const fingers = useRef(0);
+  const apart = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+  const pinch = {
+    onTouchStart: (e) => (fingers.current = e.touches.length === 2 ? apart(e) : 0),
+    onTouchMove: (e) => {
+      if (e.touches.length !== 2 || !fingers.current) return;
+      const ratio = apart(e) / fingers.current;
+      if (ratio < 1.3 && ratio > 0.75) return;
+      fingers.current = 0; // one step for each pinch
+      step(ratio > 1 ? 1 : -1);
+    },
+  };
+  const Zoom = (
+    <div className="zoom" role="group" aria-label="Photo size">
+      <button aria-label="Smaller photos" disabled={size === "small"} onClick={() => step(-1)}><Minus size={22} aria-hidden="true" /></button>
+      <button aria-label="Bigger photos" disabled={size === "big"} onClick={() => step(1)}><Plus size={22} aria-hidden="true" /></button>
+    </div>
+  );
+  return [size, pinch, Zoom];
+}
+
+// memo: an album can hold thousands of photos, and a tap changes only one of them.
+// onTap opens the photo or picks it: the page knows which. So starting to pick does not touch every photo.
+const Tile = memo(function Tile({ m, lead, size, who, picked, onTap, onHold }) {
+  const [broken, setBroken] = useState(false);
+  const timer = useRef(null);
+  const held = useRef(false);
+  const r = shape(m);
+  const wide = (px) => Math.round(Math.min(1, r) * px);
+  const sizes = size === "big" ? "(min-width: 700px) 80vw, 100vw" : size === "small" ? `${Math.round(r * 110)}px` : `(min-width: 700px) ${lead ? "45vw" : `${Math.round(r * 240)}px`}, ${Math.round(r * 140)}px`;
+  const hold = (e) => {
+    held.current = false;
+    if (e.pointerType === "mouse" || !onHold) return;
+    timer.current = setTimeout(() => {
+      held.current = true;
+      navigator.vibrate?.(20);
+      onHold(m.id);
+    }, 500);
+  };
+  const cancel = () => clearTimeout(timer.current);
+  return (
+    <button className="tile" data-id={m.id} style={{ "--r": r }} aria-pressed={picked} aria-label={`${isVideo(m) ? "Video" : "Photo"}${who ? ` by ${who}` : ""}, ${longDay(m.takenAt)}`}
+      onPointerDown={hold} onPointerUp={cancel} onPointerLeave={cancel} onPointerCancel={cancel} onContextMenu={(e) => e.preventDefault()}
+      onClick={(e) => (held.current ? (held.current = false) : onTap(m, e.currentTarget))}>
+      {broken ? (
+        <span className="ph">{isVideo(m) ? <Play size={28} aria-hidden="true" /> : <ImageIcon size={28} aria-hidden="true" />}</span>
+      ) : (
+        <img src={url(m, "thumb")} srcSet={`${url(m, "thumb")} ${wide(400)}w, ${url(m, "mid")} ${wide(900)}w`} sizes={sizes} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setBroken(true)} />
+      )}
+      {isVideo(m) && !broken && <span className="play"><Play size={16} fill="currentColor" aria-hidden="true" /></span>}
+      {picked && <span className="tick"><Check size={20} aria-hidden="true" /></span>}
+    </button>
+  );
+});
+
+// One day: its name on the left (above on a phone) and the photos. The first three make a big group on a computer.
+export const DayPart = memo(function DayPart({ title, text, list, size, picks, names, onTap, onHold }) {
+  const later = useDeferredValue(size); // the photos move at once; a sharper file can follow
+  const tile = (m, lead) => <Tile key={m.id} m={m} lead={lead} size={later} who={names?.[m.memberId]} picked={picks?.has(m.id) || undefined} onTap={onTap} onHold={onHold} />;
+  const group = list.length > 2 ? 3 : 0;
+  return (
+    <section className="day-part" aria-label={title}>
+      <div className="day-title"><h2>{title}</h2>{text && <p>{text}</p>}<p className="only-wide">{photoCount(list.length)}</p></div>
+      <div className={`photos ${size}`}>
+        {group > 0 && <div className="mosaic">{list.slice(0, group).map((m) => tile(m, true))}</div>}
+        {list.slice(group).map((m) => tile(m))}
+      </div>
+    </section>
+  );
+});
+
+/* ---------- friends ---------- */
+
+// A round letter for each friend. Pointing at one opens it into a name; a tap shows only their photos.
+export function Friends({ members, picked, onPick }) {
+  const [all, setAll] = useState(false);
+  const people = members.map((m, i) => ({ ...m, i }));
+  let shown = people;
+  if (!all && people.length > 5) {
+    shown = people.slice(0, 4);
+    const far = people.slice(4).find((m) => m.id === picked);
+    if (far) shown[3] = far;
+  }
+  const cells = shown.map((m) => (
+    <button key={m.id} className="friend" aria-pressed={picked === m.id} aria-label={picked === m.id ? `Photos by ${m.name}. Show everyone` : `Show photos by ${m.name}`} onClick={() => onPick(picked === m.id ? null : m.id)}>
+      <span style={{ "--tint": colourOf(m.i) }}><b>{firstLetter(m.name)}</b><em><span>{m.name}{picked === m.id && <X size={18} aria-hidden="true" />}</span></em></span>
+    </button>
+  ));
+  if (people.length > 5) {
+    cells.push(
+      <button key="more" className="friend more" aria-expanded={all} aria-label={all ? "Show fewer friends" : `Show ${people.length - 4} more friends`} onClick={() => setAll(!all)}>
+        <span>{all ? <ChevronUp size={22} aria-hidden="true" /> : `+${people.length - 4}`}</span>
+      </button>
+    );
+  }
+  return <div className="friends" role="group" aria-label="Show photos by">{cells}</div>;
+}
+
+/* ---------- the big photo ---------- */
+
+// Opens a layer, and lets a photo grow out of its small picture and go back into it.
+export function usePhotoLayer() {
+  const [layer, open, close] = useLayer();
+  const seen = useRef(null); // the photo on screen now
+  const small = useCallback(() => {
+    const el = document.querySelector(`.tile[data-id="${seen.current}"]`);
+    if (!el) return null;
+    const box = el.getBoundingClientRect();
+    if (box.top < 0 || box.bottom > innerHeight) el.scrollIntoView({ block: "center" });
+    return el.firstElementChild;
+  }, []);
+  const openPhoto = useCallback((m, el) => glide(() => open({ kind: "photo", id: m.id, leave: (hide) => glide(hide, { to: small }) }), { from: el.firstElementChild }), [open, small]);
+  return { layer, open, close, openPhoto, seen };
+}
+
+function Shot({ m, now }) {
+  const [step, setStep] = useState(0); // 0: Google's big preview, 1: the file itself, 2: cannot be shown
+  const r = shape(m);
+  return (
+    <div className="shot" style={{ "--r": r, backgroundImage: `url("${url(m, "thumb")}")` }}>
+      {isVideo(m) ? now && <video src={url(m)} poster={url(m, "big")} controls playsInline preload="metadata" />
+        : step < 2 && <img src={url(m, step || m.mime === "image/gif" ? "" : "big")} alt={`Photo from ${longDay(m.takenAt)}`} draggable={false} onError={() => setStep(step + 1)} />}
+    </div>
+  );
+}
+
+// about(m) → { day, who, i, trip, can }: the words in the details card, and if this person may delete or share it.
+export function Viewer({ list, start, seen, about, onClose, onGone }) {
+  const [at, setAt] = useState(() => Math.max(0, list.findIndex((m) => m.id === start)));
+  const [details, setDetails] = useState(false);
+  const [asking, setAsking] = useState(null);
+  const [toast, say] = useToast();
+  const track = useRef(null);
+  const film = useRef(null);
+  const pulling = useRef(false); // the person is moving the small photos with a finger
+  const i = Math.min(at, list.length - 1);
+  const m = list[i];
+  const a = about(m);
+  const STEP = 58; // one small photo and its gap
+  // Only the photos around this one are on the page, each at its own place, so a very big album swipes as smoothly as a small one.
+  const near = (n) => list.slice(Math.max(0, i - n), i + n + 1).map((x, k) => [x, Math.max(0, i - n) + k]);
+
+  const jump = (n, behavior = "instant") => track.current.scrollTo({ left: n * track.current.clientWidth, behavior });
+  useLayoutEffect(() => { jump(i); }, [details]);
+  useLayoutEffect(() => {
+    if (!pulling.current) film.current.scrollTo({ left: i * STEP, behavior: seen.current ? "smooth" : "instant" });
+    seen.current = m.id;
+  }, [i, m.id]);
+  useEffect(() => () => { seen.current = null; }, []);
+
+  const onSwipe = () => {
+    const n = Math.round(track.current.scrollLeft / track.current.clientWidth);
+    if (n !== i && list[n]) setAt(n);
+  };
+  const onPull = () => {
+    const n = Math.round(film.current.scrollLeft / STEP);
+    if (pulling.current && n !== i && list[n]) { setAt(n); jump(n); }
+  };
+  const pull = () => (pulling.current = true);
+  const letGo = () => {
+    if (!pulling.current) return;
+    pulling.current = false;
+    film.current.scrollTo({ left: i * STEP, behavior: "smooth" });
+  };
+  const onKey = (e) => {
+    const n = i + { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!list[n] || asking || e.target.tagName === "VIDEO") return;
+    e.preventDefault();
+    jump(n, "smooth");
+  };
+
+  async function publicLink() {
+    const { url: link } = await api(url(m), { method: "POST" });
+    setAsking(null);
+    try {
+      await navigator.clipboard.writeText(link);
+      say("Public link copied");
+    } catch {
+      prompt("Copy this public link:", link); // plain-http phone testing has no clipboard
+    }
+  }
+  async function remove() {
+    await api(url(m), { method: "DELETE" });
+    setAsking(null);
+    if (list.length === 1) onClose();
+    onGone(m.id);
+    say("Photo deleted");
+  }
+
+  const taken = new Date(m.takenAt);
+  const hour = taken.getUTCHours();
+  const when = `${hour % 12 || 12}:${String(taken.getUTCMinutes()).padStart(2, "0")} ${hour < 4 ? "at night" : hour < 12 ? "in the morning" : hour < 17 ? "in the afternoon" : hour < 20 ? "in the evening" : "at night"}`;
+  const word = isVideo(m) ? "video" : "photo";
+  return (
+    <Layer kind={`viewer ${details ? "open" : ""}`} label={`Photo ${i + 1} of ${list.length}`} onClose={onClose} onKeyDown={onKey}>
+      <button className="btn n low back" data-focus onClick={onClose}><ChevronLeft size={22} aria-hidden="true" />Back</button>
+      <div className="track" ref={track} onScroll={onSwipe} onPointerDown={letGo}>
+        <div style={{ width: `${list.length * 100}%` }}>
+          {near(1).map(([x, n]) => <div key={x.id} className={`slide ${n === i ? "now" : ""}`} style={{ left: `${(n * 100) / list.length}%`, width: `${100 / list.length}%` }} inert={n !== i}><Shot m={x} now={n === i} /></div>)}
+        </div>
+      </div>
+      <div className="film" ref={film} onScroll={onPull} onScrollEnd={letGo} onPointerDown={pull} onWheel={pull}>
+        <div style={{ width: list.length * STEP - 6 }}>
+          {near(16).map(([x, n]) => <button key={x.id} style={{ left: n * STEP }} tabIndex={n === i ? 0 : -1} aria-label={`Photo ${n + 1}`} aria-current={n === i || undefined} onClick={() => { pulling.current = false; jump(n); }}><img src={url(x, "thumb")} alt="" onError={(e) => (e.target.style.visibility = "hidden")} /></button>)}
+        </div>
+      </div>
+      {details && (
+        <div className="details">
+          <div><h2>{weekday(m.takenAt)}</h2><p>{longDay(m.takenAt)}, {when}</p></div>
+          <dl className="facts-card">
+            {a.who && <div><dt>Taken by</dt><dd><Person name={a.who} i={a.i} size={32} />{a.who}</dd></div>}
+            <div><dt>Trip</dt><dd>{a.trip}{a.day && `, ${a.day}`}</dd></div>
+            <div><dt>Size</dt><dd className="num">{formatBytes(m.bytes)}{m.width && m.height ? ` · ${m.width} × ${m.height}` : ""}</dd></div>
+            <div><dt>File name</dt><dd>{m.name}</dd></div>
+          </dl>
+        </div>
+      )}
+      <button className="btn n low info-btn" aria-expanded={details} onClick={() => glide(() => setDetails(!details))}><ChevronUp size={22} aria-hidden="true" />Details</button>
+      <div className="actions">
+        <a href={`${url(m)}?dl=1`} download><Download size={26} aria-hidden="true" />Save</a>
+        {a.can && <button onClick={() => setAsking("link")}><Link2 size={26} aria-hidden="true" />Public link</button>}
+        {a.can && <button onClick={() => setAsking("delete")}><Trash2 size={26} aria-hidden="true" />Delete</button>}
+      </div>
+      {asking === "link" && <Ask title="Make a public link?" text={`Anyone with the link can see this ${word}, without joining the trip.`} yes="Make a public link" no="Cancel" onYes={publicLink} onClose={() => setAsking(null)} />}
+      {asking === "delete" && <Ask danger title={`Delete this ${word}?`} text="It leaves the album for everyone. It goes to the trip maker’s Google Drive bin." yes={`Delete ${word}`} no={`Keep ${word}`} onYes={remove} onClose={() => setAsking(null)} />}
+      {toast}
+    </Layer>
+  );
+}
+
+/* ---------- a story for every day ---------- */
+
+const pictures = (day) => { const only = day.list.filter((m) => !isVideo(m)); return only.length ? only : day.list; };
+
+export const DAY_COLOURS = ["var(--moss)", "var(--dusk)", "var(--butter)", "var(--lilac)"];
+export const DayCard = ({ title, text, i, photos, ...rest }) => {
+  const Tag = rest.onClick ? "button" : "div";
+  return (
+    <Tag className="day" style={{ "--tint": DAY_COLOURS[i % 4] }} {...rest}>
+      <span className="slab">{title}</span><span>{text}</span>
+      {photos.map((src, n) => <img key={src} className={`p${n + 3 - photos.length}`} src={src} alt="" loading="lazy" onError={(e) => (e.target.hidden = true)} />)}
+    </Tag>
+  );
+};
+export function DayCards({ days, onOpen }) {
+  return (
+    <div className="days" role="group" aria-label="Stories">
+      {days.map((d, i) => {
+        const all = pictures(d);
+        const three = [...new Set([all.at(-1), all[all.length >> 1], all[0]])];
+        return <DayCard key={d.key} i={i} title={d.title} text={shortDay(d.key)} photos={three.map((m) => url(m, "thumb"))} aria-label={`Story of ${d.title}`} onClick={() => onOpen(i)} />;
+      })}
+    </div>
+  );
+}
+
+// The day's photos follow each other slowly. A tap on the photo shows the next one at once.
+export function Story({ days, start, onClose }) {
+  const [d, setD] = useState(start);
+  const [p, setP] = useState(0);
+  const day = days[d];
+  const all = pictures(day);
+  useEffect(() => {
+    if (all[p + 1]) new Image().src = url(all[p + 1], "big");
+    if (p + 1 >= Math.min(all.length, 8) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const t = setTimeout(() => setP(p + 1), 4000);
+    return () => clearTimeout(t);
+  }, [d, p]);
+  return (
+    <Layer kind="story" label={`Story of ${day.title}`} onClose={onClose}>
+      {all[p - 1] && <img src={url(all[p - 1], "big")} alt="" />}
+      <img key={all[p].id} src={url(all[p], "big")} alt="" />
+      <div onClick={(e) => e.target === e.currentTarget && setP((p + 1) % all.length)}>
+        <div style={{ width: "100%" }}>
+          <div className="bars" aria-hidden="true">{days.map((x, n) => <i key={x.key} className={n <= d ? "on" : ""} />)}</div>
+          <button className="btn n low" data-focus onClick={onClose}><X size={22} aria-hidden="true" />Close</button>
+        </div>
+        <div className="stack" style={{ gap: 20, width: "100%" }}>
+          <div><h2>{day.title}</h2><p className="strong">{weekday(day.key)}, {longDay(day.key)}</p></div>
+          {days[d + 1]
+            ? <button className="btn n wide" onClick={() => { setD(d + 1); setP(0); }}><ArrowRight size={22} aria-hidden="true" />Next day</button>
+            : <button className="btn n wide" onClick={onClose}>See the photos</button>}
+        </div>
+      </div>
+    </Layer>
+  );
+}
+
+// "Sometimes the app brings back a trip": on the same days, a year or more later. Once for each trip and year.
+export function Memory({ trip, years, onClose }) {
+  return (
+    <Layer kind="story" label={`Memory: ${trip.name}`} onClose={onClose}>
+      <img src={`/api/t/${trip.code}/media/${trip.cover}?v=big`} alt="" />
+      <div>
+        <button className="btn n low" data-focus onClick={onClose}><X size={22} aria-hidden="true" />Close</button>
+        <div className="stack" style={{ gap: 20, width: "100%" }}>
+          <div><h2 style={{ fontSize: 52 }}>{trip.name}</h2><p className="strong">{years === 1 ? "A year ago" : `${years} years ago`}</p></div>
+          <a className="btn n wide" href={`/t/${trip.code}`}><ArrowRight size={22} aria-hidden="true" />See the photos</a>
+        </div>
+      </div>
+    </Layer>
+  );
+}

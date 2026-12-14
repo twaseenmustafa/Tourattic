@@ -1,0 +1,46 @@
+// Browser transport for uploadQueue: raw XHR, because fetch has no upload progress events.
+
+const STALL_MS = 60_000; // abort a chunk that makes no progress for a minute (dead 2G connections hang silently)
+
+function send(method, url, { body = null, headers = {}, onBytes } = {}) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let timer;
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => xhr.abort(), STALL_MS);
+    };
+    xhr.open(method, url);
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = (e) => {
+      arm();
+      onBytes?.(e.loaded);
+    };
+    xhr.onload = () => {
+      clearTimeout(timer);
+      let json = null;
+      try {
+        json = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {}
+      resolve({ status: xhr.status, range: xhr.getResponseHeader("Range"), location: xhr.getResponseHeader("Location"), body: json });
+    };
+    xhr.onerror = xhr.onabort = () => {
+      clearTimeout(timer);
+      reject(Object.assign(new Error("Network connection lost"), { network: true }));
+    };
+    arm();
+    xhr.send(body);
+  });
+}
+
+export function putChunk(url, blob, start, total, onBytes) {
+  const range = blob.size ? `bytes ${start}-${start + blob.size - 1}/${total}` : `bytes */${total}`;
+  return send("PUT", url, { body: blob, headers: { "Content-Range": range }, onBytes });
+}
+
+export function queryStatus(url, total) {
+  return send("PUT", url, { headers: { "Content-Range": `bytes */${total}` } });
+}
+
+export const waitForOnline = () => new Promise((r) => window.addEventListener("online", r, { once: true }));
+export const isOnline = () => navigator.onLine !== false;

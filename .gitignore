@@ -1,0 +1,24 @@
+# Secrets. Only .env.example belongs in the repo.
+.env
+.env.*
+!.env.example
+*.pem
+
+# Installed and built
+node_modules/
+.next/
+out/
+build/
+coverage/
+.vercel
+next-env.d.ts
+*.tsbuildinfo
+*.log
+
+# Notes and tools of one computer
+.claude/
+.agents/
+CLAUDE.md
+AGENTS.md
+skills-lock.json
+.DS_Store

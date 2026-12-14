@@ -1,0 +1,262 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createUploadQueue, parseRange, queueStats } from "../src/app/utils/uploadQueue.js";
+
+const KB = 256 * 1024;
+
+// Deterministic pseudo-random bytes so every file has distinct, checkable content.
+function makeFile(name, size, seed) {
+  const b = new Uint8Array(size);
+  let s = seed >>> 0 || 1;
+  for (let i = 0; i < size; i++) b[i] = (s = (s * 1664525 + 1013904223) >>> 0) >>> 24;
+  return new File([b], name, { type: "image/jpeg" });
+}
+
+// In-memory stand-in for Google's resumable upload endpoint, with failure injection.
+function fakeGoogle({ dropRate = 0, partialOnDrop = true, expireRate = 0, errorRate = 0, seed = 7 } = {}) {
+  let s = seed;
+  const rnd = () => ((s = (s * 1103515245 + 12345) >>> 0) / 2 ** 32);
+  const sessions = new Map();
+  const stored = new Map(); // name -> Uint8Array
+  let live = 0;
+  const stats = { maxConcurrent: 0, puts: 0, drops: 0, expired: 0, errors: 0, sessions: 0 };
+  const range = (n) => (n > 0 ? `bytes=0-${n - 1}` : null);
+
+  const transport = {
+    async createSession(item) {
+      const url = `https://upload.example/session/${++stats.sessions}`;
+      sessions.set(url, { name: item.name, total: item.uploadSize, data: new Uint8Array(item.uploadSize), got: 0 });
+      return url;
+    },
+    async putChunk(url, blob, start, total, onBytes) {
+      stats.puts++;
+      live++;
+      stats.maxConcurrent = Math.max(stats.maxConcurrent, live);
+      try {
+        await new Promise((r) => setImmediate(r));
+        const sess = sessions.get(url);
+        if (!sess) return { status: 404 };
+        if (rnd() < expireRate) {
+          stats.expired++;
+          sessions.delete(url);
+          return { status: 404 };
+        }
+        if (rnd() < errorRate) {
+          stats.errors++;
+          return { status: 503 };
+        }
+        assert.equal(start, sess.got, "client must resume exactly where the server stopped");
+        assert.equal(total, sess.total);
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (rnd() < dropRate) {
+          stats.drops++;
+          // Connection dies mid-chunk; Google may have persisted some 256 KiB-aligned prefix of it.
+          const kept = partialOnDrop ? Math.floor((bytes.length * rnd()) / KB) * KB : 0;
+          sess.data.set(bytes.subarray(0, kept), sess.got);
+          sess.got += kept;
+          onBytes(Math.floor(bytes.length / 2));
+          throw Object.assign(new Error("network down"), { network: true });
+        }
+        sess.data.set(bytes, sess.got);
+        sess.got += bytes.length;
+        onBytes(bytes.length);
+        if (sess.got === sess.total) {
+          stored.set(sess.name, sess.data);
+          return { status: 200, body: { id: `drive-${sess.name}`, size: String(sess.total) } };
+        }
+        return { status: 308, range: range(sess.got) };
+      } finally {
+        live--;
+      }
+    },
+    async queryStatus(url) {
+      const sess = sessions.get(url);
+      if (!sess) return { status: 404 };
+      if (sess.got === sess.total) return { status: 200, body: { id: `drive-${sess.name}`, size: String(sess.total) } };
+      return { status: 308, range: range(sess.got) };
+    },
+  };
+  return { transport, stored, stats };
+}
+
+const noSleep = async () => {};
+
+async function assertStoredExactly(files, stored) {
+  for (const f of files) {
+    const want = new Uint8Array(await f.arrayBuffer());
+    assert.deepEqual(stored.get(f.name), want, `${f.name} arrived byte-identical`);
+  }
+}
+
+test("parseRange reads Google's Range header", () => {
+  assert.equal(parseRange("bytes=0-8388607"), 8388608);
+  assert.equal(parseRange(null), 0);
+  assert.equal(parseRange(""), 0);
+});
+
+test("uploads in 256 KiB-aligned chunks, 3 files at a time, 1 compression at a time", async () => {
+  const g = fakeGoogle();
+  let compressingNow = 0, maxCompressing = 0;
+  const q = createUploadQueue({
+    transport: g.transport,
+    chunkSize: KB,
+    sleep: noSleep,
+    prepare: async (item) => {
+      maxCompressing = Math.max(maxCompressing, ++compressingNow);
+      await new Promise((r) => setImmediate(r));
+      compressingNow--;
+      return { blob: item.file };
+    },
+  });
+  const files = Array.from({ length: 8 }, (_, i) => makeFile(`f${i}.jpg`, KB * 3 + 1000 * i, i + 1));
+  q.add(files);
+  await q.whenIdle();
+
+  assert.ok(q.items.every((i) => i.status === "done"));
+  assert.equal(g.stats.maxConcurrent, 3);
+  assert.equal(maxCompressing, 1);
+  await assertStoredExactly(files, g.stored);
+});
+
+test("resumes after network drops from the byte Google actually kept", async () => {
+  const g = fakeGoogle({ dropRate: 0.3 });
+  const q = createUploadQueue({ transport: g.transport, chunkSize: KB * 2, sleep: noSleep });
+  const files = Array.from({ length: 10 }, (_, i) => makeFile(`d${i}.jpg`, KB * 9 + 77 * i, 100 + i));
+  q.add(files);
+  await q.whenIdle();
+
+  assert.ok(g.stats.drops > 5, "the test actually dropped connections");
+  assert.ok(q.items.every((i) => i.status === "done"));
+  await assertStoredExactly(files, g.stored);
+});
+
+test("opens a new session when one expires (404) and retries 5xx with backoff", async () => {
+  const g = fakeGoogle({ expireRate: 0.1, errorRate: 0.15 });
+  const waits = [];
+  const q = createUploadQueue({ transport: g.transport, chunkSize: KB, sleep: async (ms) => waits.push(ms), maxRetries: 50 });
+  const files = Array.from({ length: 6 }, (_, i) => makeFile(`e${i}.jpg`, KB * 6, 200 + i));
+  q.add(files);
+  await q.whenIdle();
+
+  assert.ok(g.stats.expired > 0 && g.stats.errors > 0);
+  assert.ok(g.stats.sessions > files.length, "expired sessions were replaced");
+  assert.ok(waits.length > 0 && waits.every((ms) => ms >= 1000 && ms <= 30_000));
+  await assertStoredExactly(files, g.stored);
+});
+
+test("pauses while offline and continues when the network returns", async () => {
+  const g = fakeGoogle({ dropRate: 1, seed: 3 });
+  let online = true;
+  let goOnline;
+  const q = createUploadQueue({
+    transport: g.transport,
+    chunkSize: KB,
+    sleep: noSleep,
+    isOnline: () => online,
+    waitForOnline: () => new Promise((r) => (goOnline = r)),
+  });
+  // First PUT drops and the phone goes offline.
+  const realPut = g.transport.putChunk;
+  g.transport.putChunk = async (...a) => {
+    try {
+      return await realPut(...a);
+    } finally {
+      online = false;
+    }
+  };
+  const f = makeFile("p.jpg", KB * 3, 9);
+  q.add([f]);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(q.items[0].status, "paused");
+  assert.equal(queueStats(q.items).paused, 1);
+
+  g.transport.putChunk = realPut; // network is healthy again
+  const healthy = fakeGoogle();
+  Object.assign(g.transport, { putChunk: healthy.transport.putChunk, queryStatus: healthy.transport.queryStatus, createSession: healthy.transport.createSession });
+  online = true;
+  goOnline();
+  await q.whenIdle();
+  assert.equal(q.items[0].status, "done");
+  await assertStoredExactly([f], healthy.stored);
+});
+
+test("a non-retryable error (e.g. 403 storage full) marks the file failed, others continue, retry works", async () => {
+  const g = fakeGoogle();
+  let failNext = true;
+  const real = g.transport.createSession;
+  g.transport.createSession = async (item) => {
+    if (item.name === "bad.jpg" && failNext) throw Object.assign(new Error("Drive is full"), { status: 403 });
+    return real(item);
+  };
+  const q = createUploadQueue({ transport: g.transport, chunkSize: KB, sleep: noSleep });
+  const files = [makeFile("ok.jpg", KB * 2, 1), makeFile("bad.jpg", KB * 2, 2)];
+  q.add(files);
+  await q.whenIdle();
+  assert.deepEqual(q.items.map((i) => i.status), ["done", "error"]);
+  assert.equal(q.items[1].error, "Drive is full");
+
+  failNext = false;
+  q.retry(q.items[1].id);
+  await q.whenIdle();
+  assert.deepEqual(q.items.map((i) => i.status), ["done", "done"]);
+  await assertStoredExactly(files, g.stored);
+});
+
+test("finalize runs once per file and is retried if the server hiccups", async () => {
+  const g = fakeGoogle();
+  const finalized = [];
+  let hiccup = true;
+  const q = createUploadQueue({
+    transport: g.transport,
+    chunkSize: KB,
+    sleep: noSleep,
+    onFinalize: async (item, driveFile) => {
+      if (hiccup) {
+        hiccup = false;
+        throw Object.assign(new Error("db busy"), { status: 503 });
+      }
+      finalized.push(driveFile.id);
+    },
+  });
+  q.add([makeFile("a.jpg", KB, 1), makeFile("b.jpg", KB + 5, 2)]);
+  await q.whenIdle();
+  assert.deepEqual(finalized.sort(), ["drive-a.jpg", "drive-b.jpg"]);
+});
+
+test("compressed size drives the stats and the 'saved' number", async () => {
+  const g = fakeGoogle();
+  const q = createUploadQueue({
+    transport: g.transport,
+    chunkSize: KB,
+    sleep: noSleep,
+    prepare: async (item) => ({ blob: item.file.slice(0, item.file.size / 2) }),
+  });
+  q.add([makeFile("c.jpg", KB * 4, 5)]);
+  await q.whenIdle();
+  const s = queueStats(q.items);
+  assert.equal(s.saved, KB * 2);
+  assert.equal(s.fraction, 1);
+});
+
+test("an empty file still completes", async () => {
+  const g = fakeGoogle();
+  const q = createUploadQueue({ transport: g.transport, sleep: noSleep });
+  q.add([new File([], "empty.jpg")]);
+  await q.whenIdle();
+  assert.equal(q.items[0].status, "done");
+});
+
+test("stress: 300 files over a terrible network all arrive byte-identical, none twice", async () => {
+  const files = Array.from({ length: 300 }, (_, i) => makeFile(`IMG_${i}.jpg`, 1 + ((i * 7919 * 101) % (3 * KB)), i + 1));
+  const { transport, stored, stats } = fakeGoogle({ dropRate: 0.3, errorRate: 0.05, expireRate: 0.02, seed: 99 });
+  const finalized = [];
+  const q = createUploadQueue({ transport, chunkSize: KB, sleep: noSleep, onFinalize: async (item) => finalized.push(item.name) });
+  q.add(files);
+  await q.whenIdle();
+  assert.equal(q.items.filter((i) => i.status === "done").length, 300);
+  assert.equal(new Set(finalized).size, 300);
+  assert.equal(finalized.length, 300);
+  assert.ok(stats.drops > 100 && stats.errors > 10 && stats.expired > 2, JSON.stringify(stats));
+  assert.equal(stats.maxConcurrent, 3);
+  await assertStoredExactly(files, stored);
+});

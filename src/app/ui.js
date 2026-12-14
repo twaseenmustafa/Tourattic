@@ -1,0 +1,169 @@
+"use client";
+// Small shared UI pieces for the Tourattic pages.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { Mountain } from "lucide-react";
+
+export function formatBytes(n) {
+  if (!n) return "0 MB";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+  const v = n / 1024 ** i;
+  return `${v >= 100 || i < 2 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
+
+// Photo times are kept as "UTC" wall-clock time, see tripLogic.
+const inWords = (iso, options) => new Date(iso).toLocaleDateString("en-GB", { ...options, timeZone: "UTC" });
+export const shortDay = (iso) => inWords(iso, { day: "numeric", month: "short" });
+export const weekday = (iso) => inWords(iso, { weekday: "long" });
+export const longDay = (iso) => inWords(iso, { day: "numeric", month: "long" });
+export const photoCount = (n) => (n ? `${n} ${n === 1 ? "photo" : "photos"}` : "No photos yet");
+
+export async function api(url, { method = "GET", body } = {}) {
+  let r;
+  try {
+    r = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body && JSON.stringify(body) });
+  } catch {
+    throw new Error("No internet. Try again when you are online.");
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data.error || `Something went wrong (${r.status})`), { status: r.status });
+  return data;
+}
+
+export function Brand({ href = "/" }) {
+  return (
+    <a className="brand" href={href}>
+      <Mountain size={28} aria-hidden="true" />
+      Tourattic
+    </a>
+  );
+}
+
+// One colour for each friend, in the order they joined.
+const COLOURS = ["#f2bba4", "#b7cbab", "#b9cfdb", "#e3c4d3", "#f0d48a", "#c9c4e0", "#f3c3c0", "#bfdcd4", "#d9cbb2"];
+export const colourOf = (i) => COLOURS[Math.max(0, i) % COLOURS.length];
+// Segmenter keeps a Bangla letter and its vowel sign together.
+export const firstLetter = (name) => [...new Intl.Segmenter().segment((name || "?").trim())][0]?.segment.toUpperCase();
+export const Person = ({ name, i = 0, size = 44 }) => (
+  <span className="person" aria-hidden="true" style={{ width: size, height: size, fontSize: Math.max(14, size * 0.42), background: colourOf(i) }}>{firstLetter(name)}</span>
+);
+
+export function Empty({ art, title, text, children }) {
+  return (
+    <div className="mid">
+      <img className="art" src={`/art/${art}.svg`} alt="" />
+      <div className="words"><h2>{title}</h2>{text && <p className="muted">{text}</p>}</div>
+      {children}
+    </div>
+  );
+}
+
+// Google's own G. Only these words are allowed on the button: "Continue with Google".
+export const GoogleG = () => (
+  <svg width="26" height="26" viewBox="-16 -16 80 80" aria-hidden="true">
+    <circle cx="24" cy="24" r="40" fill="#fff" />
+    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+  </svg>
+);
+
+// Short message at the bottom. A popover, so it also shows above an open layer.
+export function useToast() {
+  const [msg, say] = useState(null);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!msg) return;
+    ref.current?.showPopover?.();
+    const t = setTimeout(() => say(null), 3500);
+    return () => clearTimeout(t);
+  }, [msg]);
+  return [<div key="toast" aria-live="polite">{msg && <div ref={ref} popover="manual" className="toast" role="status">{msg}</div>}</div>, say];
+}
+
+// A modal over the page: "sheet", "page-layer", "viewer" or "story". The browser keeps the focus inside and closes on Esc.
+export function Layer({ kind = "sheet", label, onClose, children, ...rest }) {
+  const ref = useRef(null);
+  // Layout effect: it must be open before the page measures it or a photo glides into it.
+  useLayoutEffect(() => {
+    const d = ref.current;
+    d.showModal();
+    d.querySelector("[data-focus]")?.focus();
+    return () => d.close();
+  }, []);
+  return (
+    <dialog ref={ref} className={kind} aria-label={label}
+      onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); onClose(); }}
+      onClose={(e) => e.target === ref.current && !ref.current.open && onClose()}
+      onClick={(e) => kind.startsWith("sheet") && e.target === ref.current && onClose()} {...rest}>
+      {children}
+    </dialog>
+  );
+}
+
+// One open layer at a time. The phone's own Back button closes it.
+export function useLayer() {
+  const [layer, setLayer] = useState(null);
+  const live = useRef(null);
+  useEffect(() => {
+    const onPop = () => {
+      const was = live.current;
+      live.current = null;
+      const hide = () => setLayer(null);
+      was?.leave ? was.leave(hide) : hide();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  const open = useCallback((next) => {
+    if (!live.current) history.pushState(null, "");
+    live.current = next;
+    setLayer(next);
+  }, []);
+  const close = useCallback(() => live.current && history.back(), []);
+  return [layer, open, close];
+}
+
+// Glides from the page as it is now to the page after `update`. `from` grows into (or `to()` is where it shrinks to) the big photo.
+export function glide(update, { from, to } = {}) {
+  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return update();
+  if (from) from.style.viewTransitionName = "photo";
+  let target;
+  const t = document.startViewTransition(() => {
+    if (from) from.style.viewTransitionName = "";
+    flushSync(update);
+    target = to?.();
+    if (target) target.style.viewTransitionName = "photo";
+  });
+  t.finished.finally(() => target && (target.style.viewTransitionName = ""));
+}
+
+// "Are you sure?" The safe choice is the blue button.
+export function Ask({ title, text, yes, no, danger, onYes, onClose }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  async function go() {
+    setBusy(true);
+    setError(null);
+    try {
+      await onYes();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+  return (
+    <Layer label={title} onClose={onClose}>
+      <div>
+        <h2>{title}</h2>
+        <p className="muted">{text}</p>
+        {error && <p className="error" role="alert">{error}</p>}
+        {danger && <button className="btn wide" onClick={onClose}>{no}</button>}
+        <button className={`btn wide ${danger ? "d" : ""}`} disabled={busy} onClick={go}>{yes}</button>
+        {!danger && <button className="btn wide q" onClick={onClose}>{no}</button>}
+      </div>
+    </Layer>
+  );
+}

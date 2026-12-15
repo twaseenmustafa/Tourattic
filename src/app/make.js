@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight, Mountain, X } from "lucide-react";
 import { Layer, api, longDay } from "./ui";
-import { Looks, Ticket, TinyTicket, lookStyle } from "./ticket";
+import { CoverUpload, Looks, Ticket, TinyTicket, lookStyle } from "./ticket";
 
 const iso = (y, m, d) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
 
@@ -44,54 +44,64 @@ function Month({ from, to, onPick }) {
 export default function MakeTrip({ from, onClose, onMade }) {
   const [step, setStep] = useState(1);
   const [back, setBack] = useState(false);
-  const [t, setT] = useState({ name: "", startsOn: null, endsOn: null, look: "hills", pin: "" });
+  const [t, setT] = useState({ name: "", startsOn: null, endsOn: null, look: "hills" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [made, setMade] = useState(null); // the trip once it exists: trying again only sends the photo again
+  const [sending, setSending] = useState(false);
   const set = (more) => setT((old) => ({ ...old, ...more }));
   const name = t.name.trim();
-  const pinOk = !t.pin || /^\d{4,8}$/.test(t.pin);
   const go = (n) => { setError(null); setBack(n < step); setStep(n); };
-  // The small ticket shows an answer only after its question.
-  const ticket = { ...t, name, from, locked: step > 4 || (step === 4 && t.pin), look: step > 2 ? t.look : null };
+  // The small ticket shows an answer only after its question. A secret code is set later, in Options.
+  const ticket = { ...t, name, from, look: step > 2 ? t.look : null };
 
   async function next(e) {
     e.preventDefault();
-    if (step < 5) return (step !== 1 || name) && pinOk && go(step + 1);
+    if (step < 4) return (step !== 1 || name) && go(step + 1);
     setBusy(true);
     setError(null);
     try {
-      const { trip } = await api("/api/trips", { method: "POST", body: { name, startsOn: t.startsOn, endsOn: t.endsOn, pin: t.pin, look: t.look === "photo" ? "hills" : t.look } });
-      onMade(trip, t.look === "photo" ? { look: "photo", file: t.file, photo: t.photo } : null);
+      const trip = made || (await api("/api/trips", { method: "POST", body: { name, startsOn: t.startsOn, endsOn: t.endsOn, look: t.look === "photo" ? "hills" : t.look } })).trip;
+      setMade(trip);
+      // The photo goes to Drive here, in view: leaving the page before it is sent would lose it.
+      if (t.look === "photo") return setSending(true);
+      onMade(trip, null);
     } catch (err) {
       setError(err.message);
       setBusy(false);
     }
   }
+  const sent = (problem) => {
+    setSending(false);
+    if (!problem) return onMade(made, { look: "photo", photo: t.photo });
+    setBusy(false);
+    setError(`Your trip is made, but the photo was not saved. ${problem}`);
+  };
 
   const Back = (
-    <button type="button" className="btn s low" onClick={() => (step === 1 ? onClose() : go(step - 1))}>
+    <button type="button" className="btn s low" disabled={busy || Boolean(made)} onClick={() => (step === 1 ? onClose() : go(step - 1))}>
       {step === 1 ? <X size={22} aria-hidden="true" /> : <ChevronLeft size={22} aria-hidden="true" />}{step === 1 ? "Cancel" : "Back"}
     </button>
   );
-  const skip = (step === 2 && !t.startsOn) || (step === 4 && !t.pin);
+  const skip = step === 2 && !t.startsOn;
   const Next = (
-    <button className={`btn wide ${skip ? "s" : ""}`} disabled={busy || (step === 1 && !name) || (step === 4 && !pinOk)}>
-      {busy ? "Making your trip…" : step === 5 ? "Make a trip" : skip ? "Skip" : "Continue"}
+    <button className={`btn wide ${skip ? "s" : ""}`} disabled={busy || (step === 1 && !name)}>
+      {sending ? "Saving your photo…" : busy ? "Making your trip…" : step === 4 ? (made ? "Try again" : "Make a trip") : skip ? "Skip" : "Continue"}
     </button>
   );
 
   return (
     <Layer kind="page-layer wide" label="Make a trip" onClose={onClose}>
       <div>
-        <form className={`make ${step === 5 ? "last" : step === 1 || step === 4 ? "typed" : ""}`} style={lookStyle(t)} onSubmit={next} noValidate>
+        <form className={`make ${step === 4 ? "last" : step === 1 ? "typed" : ""}`} style={lookStyle(t)} onSubmit={next} noValidate>
           <div className="top between">
             <span className="only-phone">{Back}</span>
-            <div className={`trail ${step === 5 ? "done" : ""}`} role="img" aria-label={`Step ${step} of 5`}>
-              <div className="way"><i style={{ transform: `scaleX(${step / 5})` }} /><b><Mountain size={18} aria-hidden="true" /></b></div>{step} of 5
+            <div className={`trail ${step === 4 ? "done" : ""}`} role="img" aria-label={`Step ${step} of 4`}>
+              <div className="way"><i style={{ transform: `scaleX(${step / 4})` }} /><b><Mountain size={18} aria-hidden="true" /></b></div>{step} of 4
             </div>
           </div>
           <div className="answer">
-            {step < 5 && <div className="only-phone"><TinyTicket trip={ticket} /></div>}
+            {step < 4 && <div className="only-phone"><TinyTicket trip={ticket} /></div>}
             <div key={step} className={`ask ${back ? "back" : ""}`}>
               {step === 1 && (
                 <>
@@ -109,21 +119,14 @@ export default function MakeTrip({ from, onClose, onMade }) {
               )}
               {step === 4 && (
                 <>
-                  <div className="row"><h2>Secret code</h2><span className="tag">Optional</span></div>
-                  <div className="field">
-                    <label htmlFor="tp">Friends type it to join</label>
-                    <input id="tp" autoFocus inputMode="numeric" maxLength={8} value={t.pin} placeholder="4 to 8 numbers" autoComplete="off" enterKeyHint="next" onChange={(e) => set({ pin: e.target.value.replace(/\D/g, "") })} />
-                  </div>
-                </>
-              )}
-              {step === 5 && (
-                <>
                   <div className="only-phone" style={{ display: "grid", placeItems: "center", paddingTop: 12 }}><Ticket trip={ticket} /></div>
                   <div className="only-wide stack" style={{ gap: 12 }}><h2 style={{ fontSize: 40 }}>Your ticket is ready</h2><p className="muted">Make the trip, then send it to your friends.</p></div>
                 </>
               )}
             </div>
             {error && <p className="error" role="alert">{error}</p>}
+            {error && made && <button type="button" className="btn s low" onClick={() => onMade(made, null)}>Go on without the photo</button>}
+            {sending && <CoverUpload code={made.code} file={t.file} onDone={sent} />}
           </div>
           <div className="end-row"><span className="only-wide" style={{ display: "contents" }}>{Back}</span>{Next}</div>
           <div className={`side ${step > 2 ? "look" : ""}`}>{step > 2 ? <Ticket trip={ticket} /> : <TinyTicket trip={ticket} />}</div>

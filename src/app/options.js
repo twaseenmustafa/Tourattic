@@ -38,8 +38,8 @@ export function TripOptions({ trip, page, open, onClose, onChange, onDeleted, sa
     return (
       <Layer label="Secret code" onClose={onClose}>
         <form onSubmit={(e) => { e.preventDefault(); save({ pin }, "Secret code saved"); }}>
-          <div className="sheet-in"><h2>Secret code</h2>
-            <div className="field"><label htmlFor="op">Friends type it to join</label><input id="op" data-focus inputMode="numeric" autoComplete="off" maxLength={8} placeholder="4 to 8 numbers" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} /></div>
+          <div className="sheet-in"><h2>Secret code</h2><p className="muted">Friends must type this code before they can join. Without it, anyone with the link can join.</p>
+            <div className="field"><label htmlFor="op">Code, 4 to 8 digits</label><input id="op" data-focus inputMode="numeric" autoComplete="off" maxLength={8} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} /></div>
             {problem}<button className="btn wide" disabled={busy || !/^\d{4,8}$/.test(pin)}>Save</button>{cancel}</div>
         </form>
       </Layer>
@@ -87,8 +87,8 @@ export function TripOptions({ trip, page, open, onClose, onChange, onDeleted, sa
       <div style={{ gap: 0 }}>
         <div className="row" style={{ marginBottom: 8 }}><button className="btn s low only-phone" onClick={onClose}><ChevronLeft size={22} aria-hidden="true" />Back</button><h2 className="cut">{trip.name}</h2></div>
         {row(Share2, "Share trip", null, () => open("share"), { "data-focus": "" })}
-        {row(Upload, "Friends can add", null, () => save({ uploadsOpen: !trip.uploadsOpen }), { role: "switch", "aria-checked": trip.uploadsOpen, disabled: busy })}
-        {row(Lock, "Secret code", null, () => (trip.hasPin ? save({ pin: null }) : open("pin")), { role: "switch", "aria-checked": trip.hasPin, disabled: busy })}
+        {row(Upload, "Friends can add", trip.uploadsOpen ? "Friends can send photos" : "Off: nobody can add photos now", () => save({ uploadsOpen: !trip.uploadsOpen }), { role: "switch", "aria-checked": trip.uploadsOpen, disabled: busy })}
+        {row(Lock, "Secret code", trip.hasPin ? "Friends need the code to join" : "Off: anyone with the link can join", () => (trip.hasPin ? save({ pin: null }) : open("pin")), { role: "switch", "aria-checked": trip.hasPin, disabled: busy })}
         {row(Users, friends.length === 1 ? "1 friend" : `${friends.length} friends`, null, () => open("friends"))}
         {row(ImageIcon, "Cover and ticket", null, () => open("cover"))}
         {row(Clock, "Link ends", trip.expiresAt ? day(trip.expiresAt) : "Never", () => open("ends"))}

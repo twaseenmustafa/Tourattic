@@ -1,9 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Share2 } from "lucide-react";
-import { Empty, api, useLayer, useToast } from "../../ui";
+import { Empty, api, useLayer } from "../../ui";
 import { Memory } from "../../album";
-import { CoverUpload, ShareTrip } from "../../ticket";
+import { ShareTrip } from "../../ticket";
 import MakeTrip from "../../make";
 import { useMe } from "../../menu";
 import { TripCard, TripBones } from "../card";
@@ -27,8 +27,6 @@ export default function Trips() {
   const [trips, setTrips] = useState(null);
   const [error, setError] = useState(null);
   const [layer, open, close] = useLayer();
-  const [cover, setCover] = useState(null); // the maker's own photo, on its way to Drive
-  const [toast, say] = useToast();
 
   const load = useCallback(() => api("/api/trips").then((d) => (setTrips(d.trips), setError(null), d.trips), (err) => setError(err.message)), []);
   const make = () => (me?.drive && !me.reconnect ? open({ kind: "make" }) : location.assign(DRIVE_SIGN_IN));
@@ -66,16 +64,13 @@ export default function Trips() {
         )}
 
       {layer?.kind === "make" && (
-        <MakeTrip from={me?.name?.split(" ")[0]} onClose={close} onMade={(trip, own) => {
-          if (own) setCover({ code: trip.code, file: own.file });
+        <MakeTrip from={me?.name?.split(" ")[0]} onClose={() => { close(); load(); }} onMade={(trip, own) => {
           open({ kind: "share", trip: { ...trip, ...own } });
           load();
         }} />
       )}
       {layer?.kind === "share" && <ShareTrip trip={{ ...layer.trip, from: me?.name?.split(" ")[0] }} onClose={close} />}
       {layer?.kind === "memory" && <Memory trip={layer.trip} years={layer.years} onClose={close} />}
-      {cover && <CoverUpload code={cover.code} file={cover.file} onDone={(problem) => { setCover(null); problem ? say(`Your ticket photo was not saved. ${problem}`) : load(); }} />}
-      {toast}
     </>
   );
 }

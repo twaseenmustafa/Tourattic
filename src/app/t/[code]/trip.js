@@ -1,15 +1,15 @@
 "use client";
 // One trip link, for everyone: the invitation first, then the album. The maker of the trip also gets Share and Options.
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ArrowRight, Calendar, Check, ChevronLeft, ChevronRight, CircleCheck, Clock, Download, Lock, Plus, RotateCcw, Settings, Share2, X } from "lucide-react";
+import { AlertCircle, ArrowRight, Calendar, Check, ChevronLeft, ChevronRight, CircleCheck, Clock, Download, FolderArchive, Lock, Plus, RotateCcw, Settings, Share2, Smartphone, X } from "lucide-react";
 import { Brand, Empty, GoogleG, Layer, Person, api, formatBytes, longDay, photoCount, useToast, weekday } from "../../ui";
-import { DayCards, DayPart, Friends, Story, Viewer, keepPlace, usePhotoLayer, usePhotoSize } from "../../album";
+import { DayCards, DayPart, Friends, Story, Viewer, keepPlace, measurePhotos, usePhotoLayer, usePhotoSize } from "../../album";
 import { Picture, ShareTrip } from "../../ticket";
 import { Menu } from "../../menu";
 import { TripOptions } from "../../options";
 import { useTripUploader } from "../../hooks/useTripUploader";
 import { albumDays, dateRange } from "../../utils/tripLogic";
-import { planZip, startZip } from "../../utils/zipDownload";
+import { isMobile, planZip, startZip } from "../../utils/zipDownload";
 
 const first = (name) => (name || "Your friend").split(" ")[0];
 const FRIEND_ERRORS = { access_denied: "Google sign-in was stopped. You can try again, or join with only a name." };
@@ -191,7 +191,9 @@ function Album({ code, trip, reload }) {
     setPicks((old) => { const s = new Set(old); s.has(m.id) ? s.delete(m.id) : s.add(m.id); return s; });
   }, [openPhoto]);
   const hold = useCallback((id) => !picking.current && keepPlace(() => setPicks(new Set([id])), document.querySelector(`.tile[data-id="${id}"]`)), []);
-  const stories = useMemo(() => days.filter((d) => d.key !== "other"), [days]); // a story is a day of the trip
+  const stories = useMemo(() => days.filter((d) => d.key !== "other"), [days]);
+  // Quietly look at each photo once, so a story can show the best ones.
+  useEffect(() => { if (stories.length) setTimeout(() => measurePhotos(stories.flatMap((d) => d.list)), 1500); }, [stories]); // a story is a day of the trip
   const dayOf = useMemo(() => Object.fromEntries(days.flatMap((d) => d.list.map((m) => [m.id, d]))), [days]);
 
   if (error && !data) return <div className="full"><div className="top"><Brand /></div><Empty art="looking" title="The album did not open" text={error}><button className="btn" onClick={load}>Try again</button></Empty></div>;
@@ -270,7 +272,7 @@ function Album({ code, trip, reload }) {
         <Viewer list={shown} start={layer.id} seen={seen} onClose={close} onGone={(id) => setData((d) => ({ ...d, media: d.media.filter((m) => m.id !== id) }))}
           about={(m) => ({ day: dayOf[m.id]?.title, who: names[m.memberId], i: people.findIndex((p) => p.id === m.memberId), trip: trip.name, can: trip.isOwner || m.memberId === trip.member?.id })} />
       )}
-      {layer?.kind === "story" && <Story days={stories} start={layer.i} onClose={close} />}
+      {layer?.kind === "story" && <Story days={stories} start={layer.i} names={names} onClose={close} />}
       {layer?.kind === "save" && <Save code={code} trip={trip} all={media} list={layer.list} days={days} names={names} say={say} onClose={close} onPick={() => { close(); setPicks(new Set()); }} onSaved={stop} />}
       {layer?.kind === "closed" && <Layer label="Adding is off" onClose={close}><div><Closed trip={trip} maker={maker} onClose={close} /></div></Layer>}
       {own && layer?.kind === "share" && <ShareTrip trip={own} onClose={close} />}
@@ -291,15 +293,36 @@ const Closed = ({ trip, maker, onClose }) => (
   </div>
 );
 
+const fileUrl = (code, m) => `/api/t/${code}/media/${m.id}?dl=1`;
+// iPhone: the share box has "Save images", which puts photos in the Photos app. Android shares only to other apps.
+const canShareFiles = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && navigator.canShare?.({ files: [new File([""], "a.jpg", { type: "image/jpeg" })] });
+// Groups the share box can take at once: at most 10 files and 50 MB, so a phone does not run out of memory.
+function groupsOf(list) {
+  const out = [];
+  for (const m of list) {
+    const g = out.at(-1);
+    if (g && g.length < 10 && g.reduce((s, x) => s + x.bytes, 0) + m.bytes <= 50e6) g.push(m);
+    else out.push([m]);
+  }
+  return out;
+}
+
 function Save({ code, trip, all, list: given, days, names, say, onClose, onPick, onSaved }) {
-  const [list, setList] = useState(given || null);
+  const [list, setList] = useState(given || null); // one day or picked photos; null is everything
   const [byDay, setByDay] = useState(false);
+  const [zip, setZip] = useState(false);
   const [done, setDone] = useState(() => new Set());
   const [busy, setBusy] = useState(null);
-  const parts = useMemo(() => planZip(list || all, (id) => names[id], trip.name), [list]);
+  const [each, setEach] = useState(null); // how far saving one by one has come
+  const [ready, setReady] = useState(null); // iPhone: the next group, fetched and waiting for a tap
+  const target = list || all;
+  const parts = useMemo(() => planZip(target, (id) => names[id], trip.name), [target]);
+  const groups = useMemo(() => groupsOf(target), [target]);
+  const [phone, gallery] = useMemo(() => [isMobile(), canShareFiles()], []);
   const size = (l) => formatBytes(l.reduce((s, m) => s + m.bytes, 0));
+  const finish = (text) => { say(text); onSaved(); onClose(); };
 
-  async function go(i, from = parts) {
+  async function zipPart(i, from = parts) {
     setBusy(i);
     try {
       await startZip(code, from[i]);
@@ -311,36 +334,91 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
     }
     setBusy(null);
   }
-  // A phone saves a very big album in parts, so each one fits.
-  const choose = (l) => {
-    const plan = planZip(l, (id) => names[id], trip.name);
-    plan.length === 1 ? go(0, plan) : setList(l);
-  };
+  async function oneByOne() {
+    for (let i = 0; i < target.length; i++) {
+      setEach(i + 1);
+      const a = Object.assign(document.createElement("a"), { href: fileUrl(code, target[i]), download: target[i].name });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      await new Promise((r) => setTimeout(r, 800));
+    }
+    finish(phone ? "Saved. They are in Downloads and in your gallery." : "Saved. Look in your Downloads.");
+  }
+  async function prepare(i) {
+    setBusy("get");
+    try {
+      const files = await Promise.all(groups[i].map(async (m) => new File([await (await fetch(fileUrl(code, m))).blob()], m.name, { type: m.mime })));
+      setReady({ i, files });
+    } catch {
+      say("Could not get the photos. Check the internet and try again.");
+    }
+    setBusy(null);
+  }
+  async function shareReady() {
+    try {
+      await navigator.share({ files: ready.files });
+    } catch (err) {
+      if (err.name === "AbortError") return;
+      return say("This phone could not save them that way. Use One ZIP file.");
+    }
+    if (groups[ready.i + 1]) prepare(ready.i + 1);
+    else finish("Saved to your photos.");
+  }
+  const toGallery = () => (gallery ? prepare(0) : oneByOne());
+  const zipAll = () => (parts.length === 1 ? zipPart(0) : setZip(true));
+  const way = (icon, title, text, onClick, main) => (
+    <button className={`save-way ${main ? "main" : ""}`} data-focus={main || undefined} disabled={busy !== null || each !== null} onClick={onClick}>
+      <i>{icon}</i><span className="grow"><b>{title}</b><small>{text}</small></span><ChevronRight size={22} aria-hidden="true" />
+    </button>
+  );
+  const gal = way(<Smartphone size={24} aria-hidden="true" />, "To my gallery", "Each photo on its own, ready in your Photos app.", toGallery, true);
+  const z = way(<FolderArchive size={24} aria-hidden="true" />, "As one ZIP file", phone ? "One file with everything. Good for a computer." : "One file with everything inside. Easy to keep.", zipAll, !phone);
+  const one = way(<Download size={24} aria-hidden="true" />, "Each photo on its own", "Every photo comes as its own file.", oneByOne, false);
+  const first = phone ? [gal, z] : [z, one];
+
+  let body;
+  if (ready) {
+    const g = groups[ready.i], startAt = groups.slice(0, ready.i).flat().length;
+    body = <>
+      <p className="muted num">{groups.length > 1 ? `Photos ${startAt + 1}–${startAt + g.length} of ${target.length} are ready.` : `${photoCount(g.length)} ready.`}</p>
+      <button className="btn wide" data-focus onClick={shareReady}><Download size={22} aria-hidden="true" />Save {g.length === 1 ? "this photo" : `these ${g.length}`}</button>
+      <p className="small muted">In the box that opens, tap “Save images”.</p>
+    </>;
+  } else if (busy === "get") {
+    body = <p className="muted" role="status">Getting the photos ready…</p>;
+  } else if (each !== null) {
+    body = <><p className="muted num" role="status">Saving {each} of {target.length}…</p><div className="meter"><i style={{ width: `${(each / target.length) * 100}%` }} /></div>{!phone && <p className="small muted">If the browser asks, allow it to save many files.</p>}</>;
+  } else if (zip) {
+    body = <>
+      <p className="small muted">This is big, so it comes in {parts.length} parts. Tap each one.</p>
+      {parts.map((p, i) => (
+        <button key={p.name} className={`btn wide ${done.has(i) ? "s" : ""}`} disabled={busy !== null} onClick={() => zipPart(i)}>
+          {done.has(i) ? <Check size={22} aria-hidden="true" /> : <Download size={22} aria-hidden="true" />}<span className="num">Part {i + 1}, {formatBytes(p.bytes)}</span>
+        </button>
+      ))}
+    </>;
+  } else if (byDay) {
+    body = <div className="list">{days.map((d) => <button key={d.key} className="item" onClick={() => { setList(d.list); setByDay(false); }}><i><Calendar size={22} aria-hidden="true" /></i><span className="grow">{d.title || longDay(d.key)}<small className="num">{photoCount(d.list.length)}, {size(d.list)}</small></span><ChevronRight size={22} aria-hidden="true" /></button>)}</div>;
+  } else {
+    body = <>
+      <div className="save-ways">{first}</div>
+      {!given && (
+        <div className="list">
+          {days.length > 1 && <button className="item" onClick={() => setByDay(true)}><i><Calendar size={22} aria-hidden="true" /></i><span className="grow">{list ? "Another day" : "Only one day"}</span><ChevronRight size={22} aria-hidden="true" /></button>}
+          {list && <button className="item" onClick={() => setList(null)}><i><RotateCcw size={22} aria-hidden="true" /></i><span className="grow">All photos</span><ChevronRight size={22} aria-hidden="true" /></button>}
+          <button className="item" onClick={onPick}><i><CircleCheck size={22} aria-hidden="true" /></i><span className="grow">Pick photos</span><ChevronRight size={22} aria-hidden="true" /></button>
+        </div>
+      )}
+    </>;
+  }
+  const what = list && !given ? days.find((d) => d.list === list) : null;
   return (
     <Layer label="Save photos" onClose={onClose}>
       <div>
         <h2>{byDay ? "Which day?" : "Save photos"}</h2>
-        {!byDay && <p className="muted num">{photoCount((list || all).length)}, {size(list || all)}</p>}
-        {list ? (
-          <>
-            {parts.length > 1 && <p className="small muted">This is big, so it comes in {parts.length} parts. Tap each one.</p>}
-            {parts.map((p, i) => (
-              <button key={p.name} className={`btn wide ${done.has(i) ? "s" : ""}`} disabled={busy !== null} onClick={() => go(i)}>
-                {done.has(i) ? <Check size={22} aria-hidden="true" /> : <Download size={22} aria-hidden="true" />}<span className="num">{parts.length > 1 ? `Part ${i + 1}, ${formatBytes(p.bytes)}` : `Save ${photoCount(list.length)}`}</span>
-              </button>
-            ))}
-          </>
-        ) : byDay ? (
-          <div className="list">{days.map((d) => <button key={d.key} className="item" disabled={busy !== null} onClick={() => choose(d.list)}><i><Calendar size={22} aria-hidden="true" /></i><span className="grow">{d.title}<small className="num">{photoCount(d.list.length)}, {size(d.list)}</small></span><Download size={22} aria-hidden="true" /></button>)}</div>
-        ) : (
-          <>
-            <button className="btn wide" data-focus disabled={busy !== null} onClick={() => choose(all)}><Download size={22} aria-hidden="true" />Save everything</button>
-            <div className="list">
-              {days.length > 1 && <button className="item" onClick={() => setByDay(true)}><i><Calendar size={22} aria-hidden="true" /></i><span className="grow">One day</span><ChevronRight size={22} aria-hidden="true" /></button>}
-              <button className="item" onClick={onPick}><i><CircleCheck size={22} aria-hidden="true" /></i><span className="grow">Pick photos</span><ChevronRight size={22} aria-hidden="true" /></button>
-            </div>
-          </>
-        )}
+        {!byDay && <p className="muted num">{what ? `${what.title || longDay(what.key)}: ` : ""}{photoCount(target.length)}, {size(target)}</p>}
+        {body}
         <button className="btn q wide" onClick={onClose}>{done.size ? "Done" : "Cancel"}</button>
       </div>
     </Layer>

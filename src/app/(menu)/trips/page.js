@@ -58,7 +58,7 @@ export default function Trips() {
         : (
           <div className="trips">
             {trips.map((t, i) => (
-              <TripCard key={t.id} trip={t} i={i} text={friends(t) === 1 ? "1 friend" : friends(t) ? `${friends(t)} friends` : "No friends yet"}>
+              <TripCard key={t.id} trip={t} text={friends(t) === 1 ? "1 friend" : friends(t) ? `${friends(t)} friends` : "No friends yet"}>
                 <button className="btn w low" aria-label={`Share ${t.name}`} onClick={() => open({ kind: "share", trip: t })}><Share2 size={22} aria-hidden="true" />Share</button>
               </TripCard>
             ))}

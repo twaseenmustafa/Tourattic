@@ -1,8 +1,9 @@
 "use client";
 // Photos by day, the big photo, and the story of a day. Used by the trip page and by Photos.
-import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { captions, measureImage, pickHighlights } from "./utils/highlights";
 import { flushSync } from "react-dom";
-import { ArrowRight, Check, ChevronLeft, ChevronUp, Download, Image as ImageIcon, Link2, Minus, Play, Plus, Trash2, X } from "lucide-react";
+import { ArrowRight, Check, ChevronLeft, ChevronRight, ChevronUp, Pause, Download, Image as ImageIcon, Link2, Minus, Play, Plus, Trash2, X } from "lucide-react";
 import { Ask, Layer, Person, api, colourOf, firstLetter, formatBytes, glide, longDay, photoCount, shortDay, useLayer, useToast, weekday } from "./ui";
 
 const isVideo = (m) => m.mime.startsWith("video/");
@@ -290,32 +291,83 @@ export function DayCards({ days, onOpen }) {
 }
 
 // The day's photos follow each other slowly. A tap on the photo shows the next one at once.
-export function Story({ days, start, onClose }) {
+// How good each photo looks, read once from the small copy the album already loaded. Kept while the page is open.
+const looks = new Map();
+export async function measurePhotos(list) {
+  for (const m of list) {
+    if (isVideo(m) || looks.has(m.id)) continue;
+    looks.set(m.id, null);
+    const img = new Image();
+    img.src = url(m, "thumb");
+    await img.decode().then(() => looks.set(m.id, measureImage(img)), () => {});
+    await new Promise((r) => (window.requestIdleCallback || setTimeout)(r));
+  }
+}
+
+// The best few photos of a day, each with a short line. A photo not measured yet still counts, with a middle score.
+function highlightsOf(day, days) {
+  const items = pictures(day).map((m) => ({ id: m.id, takenAt: m.takenAt, memberId: m.memberId, m: looks.get(m.id) || null, photo: m }));
+  const picked = pickHighlights(items, 8);
+  // The trip's first story opens with a hello, its last one ends with a goodbye.
+  const ends = { firstId: day === days[0] ? picked[0]?.id : null, lastId: day === days.at(-1) ? picked.at(-1)?.id : null };
+  const lines = captions(picked, ends);
+  return picked.map((it, i) => ({ m: it.photo, line: lines[i] }));
+}
+const clock = (m) => new Date(m.takenAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+
+// Like a phone story: 5 seconds a photo, a bar for each. Tap right for next, left for back, hold to pause, pull down to close.
+export function Story({ days, start, names = {}, onClose }) {
   const [d, setD] = useState(start);
   const [p, setP] = useState(0);
+  const [held, setHeld] = useState(false);
+  const [stopped, setStopped] = useState(false);
+  const [shown, setShown] = useState(null);
+  const press = useRef(null);
   const day = days[d];
-  const all = pictures(day);
-  useEffect(() => {
-    if (all[p + 1]) new Image().src = url(all[p + 1], "big");
-    if (p + 1 >= Math.min(all.length, 8) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const t = setTimeout(() => setP(p + 1), 4000);
-    return () => clearTimeout(t);
-  }, [d, p]);
+  const all = useMemo(() => highlightsOf(day, days), [d]);
+  const now = all[p];
+  const go = (n) => {
+    if (n >= 0 && n < all.length) return setP(n);
+    if (n < 0 ? d > 0 : days[d + 1]) { setD(d + (n < 0 ? -1 : 1)); setP(0); } else if (n < 0) setP(0); else onClose();
+  };
+  useEffect(() => { if (all[p + 1]) new Image().src = url(all[p + 1].m, "big"); }, [d, p]);
+  const down = (e) => { press.current = { x: e.clientX, y: e.clientY, t: setTimeout(() => setHeld(true), 200) }; };
+  const up = (e) => {
+    const s = press.current;
+    if (!s) return;
+    clearTimeout(s.t);
+    press.current = null;
+    if (held) return setHeld(false);
+    if (e.clientY - s.y > 90) return onClose();
+    go(p + (e.clientX < innerWidth / 3 ? -1 : 1));
+  };
+  const keys = (e) => {
+    if (e.key === "ArrowRight") go(p + 1);
+    else if (e.key === "ArrowLeft") go(p - 1);
+    else if (e.key === " " && e.target === e.currentTarget) { e.preventDefault(); setStopped(!stopped); }
+  };
+  const running = shown === now.m.id && !held && !stopped;
+  const by = names[now.m.memberId];
   return (
     <Layer kind="story" label={`Story of ${day.title || longDay(day.key)}`} onClose={onClose}>
-      {all[p - 1] && <img src={url(all[p - 1], "big")} alt="" />}
-      <img key={all[p].id} src={url(all[p], "big")} alt="" />
-      <div onClick={(e) => e.target === e.currentTarget && setP((p + 1) % all.length)}>
-        <div style={{ width: "100%" }}>
-          <div className="bars" aria-hidden="true">{days.map((x, n) => <i key={x.key} className={n <= d ? "on" : ""} />)}</div>
-          <button className="btn n low" data-focus onClick={onClose}><X size={22} aria-hidden="true" />Close</button>
+      {all[p - 1] && <img src={url(all[p - 1].m, "big")} alt="" />}
+      <img key={now.m.id} src={url(now.m, "big")} alt="" onLoad={() => setShown(now.m.id)} onError={() => setShown(now.m.id)} />
+      <div className={held ? "held" : ""} tabIndex={-1} onKeyDown={keys} onPointerDown={(e) => e.target === e.currentTarget && down(e)} onPointerUp={up} onPointerCancel={() => { clearTimeout(press.current?.t); press.current = null; setHeld(false); }} onContextMenu={(e) => e.preventDefault()}>
+        <div className="story-top">
+          <div className="bars" aria-hidden="true">
+            {all.map((x, n) => <i key={x.m.id} className={n < p ? "on" : ""}>{n === p && <b key={`${d}-${p}`} style={{ animationPlayState: running ? "running" : "paused" }} onAnimationEnd={() => go(p + 1)} />}</i>)}
+          </div>
+          <div className="row">
+            <div className="grow"><p className="strong cut">{day.title || weekday(day.key)}</p><p className="small cut">{shortDay(day.key)} · {clock(now.m)}{by ? ` · by ${by}` : ""}</p></div>
+            <button className="round" aria-label={stopped ? "Play" : "Pause"} onClick={() => setStopped(!stopped)}>{stopped ? <Play size={22} aria-hidden="true" /> : <Pause size={22} aria-hidden="true" />}</button>
+            <button className="round" data-focus aria-label="Close" onClick={onClose}><X size={24} aria-hidden="true" /></button>
+          </div>
         </div>
-        <div className="stack" style={{ gap: 20, width: "100%" }}>
-          <div><h2>{day.title || weekday(day.key)}</h2><p className="strong">{day.title && `${weekday(day.key)}, `}{longDay(day.key)}</p></div>
-          {days[d + 1]
-            ? <button className="btn n wide" onClick={() => { setD(d + 1); setP(0); }}><ArrowRight size={22} aria-hidden="true" />Next day</button>
-            : <button className="btn n wide" onClick={onClose}>See the photos</button>}
-        </div>
+        <p key={now.m.id} className="story-line">{now.line}</p>
+        <button className="sr" onClick={() => go(p - 1)}>Previous photo</button>
+        <button className="sr" onClick={() => go(p + 1)}>Next photo</button>
+        <button className="side back" aria-label="Previous photo" onClick={() => go(p - 1)}><ChevronLeft size={28} aria-hidden="true" /></button>
+        <button className="side next" aria-label="Next photo" onClick={() => go(p + 1)}><ChevronRight size={28} aria-hidden="true" /></button>
       </div>
     </Layer>
   );

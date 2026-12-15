@@ -39,7 +39,7 @@ export function Ticket({ trip }) {
       <Tear />
       <div className="code">
         {trip.inviteUrl ? <Qr url={trip.inviteUrl} /> : <div className="qr empty"><QrCode aria-hidden="true" /></div>}
-        <div><p className="strong">{trip.inviteUrl ? "Scan to join" : "Your link"}</p><p className="small muted">{trip.inviteUrl ? "Point a phone camera here." : "It comes here next."}</p></div>
+        <div><p className="strong">{trip.inviteUrl ? "Scan to join" : "Your link"}</p><p className="small muted">{trip.inviteUrl ? "Point a phone camera here." : "It comes here next."}</p>{trip.inviteUrl && <p className="serial num">Tourattic · No. {trip.inviteUrl.split("/").pop().slice(0, 6).toUpperCase()}</p>}</div>
       </div>
     </div>
   );

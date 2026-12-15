@@ -34,7 +34,8 @@ export default async function Image({ params }) {
     name: latin(trip?.name),
     from: latin(trip?.owners?.name?.split(" ")[0]),
     look: trip?.look in LOOKS ? trip.look : "hills",
-    cover: trip?.look === "photo" ? trip.cover?.drive_file_id : null,
+    // A trip with a secret code keeps its photo out of chats; it shows the art.
+    cover: trip?.look === "photo" && !trip.pin_hash ? trip.cover?.drive_file_id : null,
     days: dateRange(trip?.starts_on, trip?.ends_on, "short"),
     long: tripLength(trip?.starts_on, trip?.ends_on),
   };

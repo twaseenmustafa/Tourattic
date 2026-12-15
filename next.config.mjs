@@ -23,7 +23,7 @@ const nextConfig = {
   reactStrictMode: true,
   images: { unoptimized: true }, // photos come from our proxy; the image optimizer stays off
   // The link picture reads these while it draws. Some hosts only upload files that are named here.
-  outputFileTracingIncludes: { "/t/*/opengraph-image": ["./src/app/fonts/*.woff", "./public/art/face-*.svg"] },
+  outputFileTracingIncludes: { "/t/*/opengraph-image": ["./src/app/fonts/*.woff", "./public/art/ticket-*.svg"] },
   allowedDevOrigins: hosts,
   poweredByHeader: false,
   headers: async () => [

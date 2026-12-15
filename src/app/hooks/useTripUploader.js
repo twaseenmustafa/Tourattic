@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { createUploadQueue, queueStats } from "../utils/uploadQueue";
 import { putChunk, queryStatus, waitForOnline, isOnline } from "../utils/driveTransport";
 import { compressFile } from "../utils/compressClient";
-import { exifDate, localNaive } from "../utils/tripLogic";
+import { exifDate, localNaive, videoDate } from "../utils/tripLogic";
 
 const TYPES = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", heic: "image/heic", heif: "image/heif", webp: "image/webp", gif: "image/gif", dng: "image/x-adobe-dng", mp4: "video/mp4", mov: "video/quicktime", "3gp": "video/3gpp", mkv: "video/x-matroska", webm: "video/webm", m4v: "video/x-m4v" };
 export const mediaType = (f) => (/^(image|video)\//.test(f.type) ? f.type : TYPES[f.name.split(".").pop().toLowerCase()] || "");
@@ -41,7 +41,9 @@ export function useTripUploader(code, { cover = false } = {}) {
       },
       prepare: async (item) => {
         const head = await item.file.slice(0, 256 * 1024).arrayBuffer().catch(() => null);
-        const exifTime = head ? exifDate(head) : null;
+        const f = item.file;
+        const read = (at, len) => f.slice(at, at + len).arrayBuffer();
+        const exifTime = (head && exifDate(head)) || (mediaType(f).startsWith("video/") ? await videoDate(read, f.size).catch(() => null) : null);
         const { blob, meta } = await compressFile(item.file);
         return { blob, meta: { ...meta, exifTime } };
       },

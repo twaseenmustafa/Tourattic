@@ -404,6 +404,7 @@ dialog::backdrop { background: rgb(22 25 28 / 60%); animation: fade 260ms var(--
   .friends { flex: 1; min-width: 0; padding: 0 8px 0 0; margin-left: -2px; }
   .tools { display: flex; flex: none; align-items: center; gap: 12px; margin-left: auto; }
   .day-part { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 24px; padding-top: 28px; }
+  .day-part:not(:has(.day-title)) { display: block; } /* a one-day trip: no day names */
   .day-title { flex-direction: column; gap: 8px; padding: 0; }
   .day-title h2 { font-size: 34px; font-weight: 300; letter-spacing: -0.02em; }
   .day-title p { font-size: 18px; white-space: pre-line; }

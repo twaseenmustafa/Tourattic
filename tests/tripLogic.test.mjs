@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { exifDate, exifToNaive, validNaiveTime, driveFileBelongs, splitParts, zipPaths, dayKey, cleanFileName, dateRange, tripLength, albumDays } from "../src/app/utils/tripLogic.js";
+import { exifDate, exifToNaive, validNaiveTime, driveFileBelongs, splitParts, zipPaths, dayKey, cleanFileName, dateRange, tripLength, albumDays, videoDate, localNaive } from "../src/app/utils/tripLogic.js";
 
 // Minimal JPEG start: SOI + APP1 Exif with IFD0 -> ExifIFD -> DateTimeOriginal.
 function jpegWithDate(date, le = true) {
@@ -78,10 +78,32 @@ test("trip days in words", () => {
   assert.equal(tripLength("2026-12-12", null), "1 day");
 });
 
-test("album days count from the first day of the trip", () => {
+test("album groups follow the trip dates", () => {
   const at = (id, takenAt) => ({ id, takenAt });
   const media = [at(1, "2026-12-11T23:59:00Z"), at(2, "2026-12-13T08:00:00Z"), at(3, "2026-12-13T09:00:00Z"), at(4, "2028-01-01T00:00:00Z")];
-  assert.deepEqual(albumDays(media, "2026-12-12").map((d) => [d.title, d.list.length]), [["11 Dec", 1], ["Day 2", 2], ["1 Jan", 1]]);
-  assert.deepEqual(albumDays(media.slice(1, 3), null).map((d) => d.title), ["Day 1"]);
+  const groups = (...a) => albumDays(...a).map((d) => [d.title, d.list.map((m) => m.id).join()]);
+  // A three-day trip: days inside the dates, the rest last.
+  assert.deepEqual(groups(media, "2026-12-12", "2026-12-14"), [["Day 2", "2,3"], ["Other dates", "1,4"]]);
+  // A one-day trip: one album without day titles, and "The day" only when other dates exist too.
+  assert.deepEqual(groups(media.slice(1, 3), "2026-12-13", "2026-12-13"), [[null, "2,3"]]);
+  assert.deepEqual(groups(media.slice(1, 3), "2026-12-13", null), [[null, "2,3"]]);
+  assert.deepEqual(groups(media, "2026-12-13", null), [["The day", "2,3"], ["Other dates", "1,4"]]);
+  assert.deepEqual(groups([media[0]], "2026-12-13", null), [["Other dates", "1"]]);
+  // No trip dates: by date, counted from the first photo.
+  assert.deepEqual(groups(media, null, null), [["Day 1", "1"], ["Day 3", "2,3"], ["1 Jan", "4"]]);
   assert.deepEqual(albumDays([], null), []);
+});
+
+test("videoDate reads when a phone video was recorded", async () => {
+  const box = (type, body) => { const b = new Uint8Array(8 + body.length); new DataView(b.buffer).setUint32(0, b.length); b.set([...type].map((c) => c.charCodeAt(0)), 4); b.set(body, 8); return b; };
+  const mvhd = (secs) => { const b = new Uint8Array(100); new DataView(b.buffer).setUint32(4, secs); return box("mvhd", b); };
+  const file = (...boxes) => { const all = new Uint8Array(boxes.reduce((n, b) => n + b.length, 0)); let at = 0; for (const b of boxes) { all.set(b, at); at += b.length; } return all; };
+  const read = (bytes) => async (at, len) => bytes.slice(at, at + len).buffer;
+  const secs = Date.UTC(2026, 11, 5, 18, 30) / 1000 + 2082844800;
+  // "moov" after a big "mdat", as Android writes it.
+  const v = file(box("ftyp", new Uint8Array(8)), box("mdat", new Uint8Array(5000)), box("moov", mvhd(secs)));
+  assert.equal(await videoDate(read(v), v.length), localNaive(Date.UTC(2026, 11, 5, 18, 30)));
+  const noClock = file(box("ftyp", new Uint8Array(8)), box("moov", mvhd(0)));
+  assert.equal(await videoDate(read(noClock), noClock.length), null);
+  assert.equal(await videoDate(read(new Uint8Array(4)), 4), null);
 });

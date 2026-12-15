@@ -94,8 +94,8 @@ export const DayPart = memo(function DayPart({ title, text, list, size, picks, n
   const tile = (m, lead) => <Tile key={m.id} m={m} lead={lead} size={later} who={names?.[m.memberId]} picked={picks?.has(m.id) || undefined} onTap={onTap} onHold={onHold} />;
   const group = list.length > 2 ? 3 : 0;
   return (
-    <section className="day-part" aria-label={title}>
-      <div className="day-title"><h2>{title}</h2>{text && <p>{text}</p>}<p className="only-wide">{photoCount(list.length)}</p></div>
+    <section className="day-part" aria-label={title || "Photos"}>
+      {title && <div className="day-title"><h2>{title}</h2>{text && <p>{text}</p>}<p className="only-wide">{photoCount(list.length)}</p></div>}
       <div className={`photos ${size}`}>
         {group > 0 && <div className="mosaic">{list.slice(0, group).map((m) => tile(m, true))}</div>}
         {list.slice(group).map((m) => tile(m))}
@@ -283,7 +283,7 @@ export function DayCards({ days, onOpen }) {
       {days.map((d, i) => {
         const all = pictures(d);
         const three = [...new Set([all.at(-1), all[all.length >> 1], all[0]])];
-        return <DayCard key={d.key} i={i} title={d.title} text={shortDay(d.key)} photos={three.map((m) => url(m, "thumb"))} aria-label={`Story of ${d.title}`} onClick={() => onOpen(i)} />;
+        return <DayCard key={d.key} i={i} title={d.title || "The story"} text={shortDay(d.key)} photos={three.map((m) => url(m, "thumb"))} aria-label={`Story of ${d.title || longDay(d.key)}`} onClick={() => onOpen(i)} />;
       })}
     </div>
   );
@@ -302,7 +302,7 @@ export function Story({ days, start, onClose }) {
     return () => clearTimeout(t);
   }, [d, p]);
   return (
-    <Layer kind="story" label={`Story of ${day.title}`} onClose={onClose}>
+    <Layer kind="story" label={`Story of ${day.title || longDay(day.key)}`} onClose={onClose}>
       {all[p - 1] && <img src={url(all[p - 1], "big")} alt="" />}
       <img key={all[p].id} src={url(all[p], "big")} alt="" />
       <div onClick={(e) => e.target === e.currentTarget && setP((p + 1) % all.length)}>
@@ -311,7 +311,7 @@ export function Story({ days, start, onClose }) {
           <button className="btn n low" data-focus onClick={onClose}><X size={22} aria-hidden="true" />Close</button>
         </div>
         <div className="stack" style={{ gap: 20, width: "100%" }}>
-          <div><h2>{day.title}</h2><p className="strong">{weekday(day.key)}, {longDay(day.key)}</p></div>
+          <div><h2>{day.title || weekday(day.key)}</h2><p className="strong">{day.title && `${weekday(day.key)}, `}{longDay(day.key)}</p></div>
           {days[d + 1]
             ? <button className="btn n wide" onClick={() => { setD(d + 1); setP(0); }}><ArrowRight size={22} aria-hidden="true" />Next day</button>
             : <button className="btn n wide" onClick={onClose}>See the photos</button>}

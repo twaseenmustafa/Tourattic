@@ -169,7 +169,7 @@ function Album({ code, trip, reload }) {
 
   const media = data?.media || [];
   const people = useMemo(() => (data?.members || []).filter((m) => media.some((x) => x.memberId === m.id)), [data]);
-  const days = useMemo(() => albumDays(media, trip.startsOn), [data, trip.startsOn]);
+  const days = useMemo(() => albumDays(media, trip.startsOn, trip.endsOn), [data, trip.startsOn, trip.endsOn]);
   const shown = useMemo(() => (person ? media.filter((m) => m.memberId === person) : media), [data, person]);
   const names = useMemo(() => Object.fromEntries((data?.members || []).map((m) => [m.id, m.name])), [data]);
   // A very big album first shows its first photos, then adds the rest while the page already works.
@@ -181,7 +181,7 @@ function Album({ code, trip, reload }) {
     return days.map((d) => {
       const list = (person ? d.list.filter((m) => m.memberId === person) : d.list).slice(0, room);
       room -= list.length;
-      return { ...d, list, text: `${weekday(d.key)},\n${longDay(d.key)}` };
+      return { ...d, list, text: d.key === "other" ? "Taken before or after the trip" : d.title && `${weekday(d.key)},\n${longDay(d.key)}` };
     }).filter((d) => d.list.length);
   }, [days, person, whole]);
   const picking = useRef(false);
@@ -191,6 +191,7 @@ function Album({ code, trip, reload }) {
     setPicks((old) => { const s = new Set(old); s.has(m.id) ? s.delete(m.id) : s.add(m.id); return s; });
   }, [openPhoto]);
   const hold = useCallback((id) => !picking.current && keepPlace(() => setPicks(new Set([id])), document.querySelector(`.tile[data-id="${id}"]`)), []);
+  const stories = useMemo(() => days.filter((d) => d.key !== "other"), [days]); // a story is a day of the trip
   const dayOf = useMemo(() => Object.fromEntries(days.flatMap((d) => d.list.map((m) => [m.id, d]))), [days]);
 
   if (error && !data) return <div className="full"><div className="top"><Brand /></div><Empty art="looking" title="The album did not open" text={error}><button className="btn" onClick={load}>Try again</button></Empty></div>;
@@ -242,7 +243,7 @@ function Album({ code, trip, reload }) {
             <div className="inner">
               <div><h1>{trip.name}</h1><p aria-live="polite">{picker ? `${photoCount(shown.length)} by ${picker.name}` : <><span className="only-phone">{said(dateRange(trip.startsOn, trip.endsOn, "short"))}</span><span className="only-wide">{said(dateRange(trip.startsOn, trip.endsOn))}</span></>}</p></div>
               {media.length > 0 && <div className="do">{Add}<button className="btn w" onClick={saveAll}><Download size={22} aria-hidden="true" />Save all</button></div>}
-              {media.length > 0 && <div className="only-wide" style={{ display: "contents" }}><DayCards days={days} onOpen={(i) => open({ kind: "story", i })} /></div>}
+              {media.length > 0 && <div className="only-wide" style={{ display: "contents" }}><DayCards days={stories} onOpen={(i) => open({ kind: "story", i })} /></div>}
             </div>
           </header>
         )}
@@ -251,7 +252,7 @@ function Album({ code, trip, reload }) {
           <Empty art="waiting" title="The album is empty" text="Be the first to add photos.">{Add}</Empty>
         ) : (
           <main className={`album ${picks ? "picking" : ""}`} {...pinch}>
-            {!picks && <DayCards days={days} onOpen={(i) => open({ kind: "story", i })} />}
+            {!picks && <DayCards days={stories} onOpen={(i) => open({ kind: "story", i })} />}
             <div className="friends-row">
               {people.length > 1 && <Friends members={people} picked={person} onPick={showOnly} />}
               <div className="tools">{picks ? <button className="btn" disabled={!picks.size} onClick={() => save(media.filter((m) => picks.has(m.id)))}><Download size={22} aria-hidden="true" />Save {picks.size ? photoCount(picks.size) : "photos"}</button> : <button className="btn q low" onClick={() => keepPlace(() => setPicks(new Set()))}><CircleCheck size={22} aria-hidden="true" />Pick photos</button>}{Zoom}</div>
@@ -269,7 +270,7 @@ function Album({ code, trip, reload }) {
         <Viewer list={shown} start={layer.id} seen={seen} onClose={close} onGone={(id) => setData((d) => ({ ...d, media: d.media.filter((m) => m.id !== id) }))}
           about={(m) => ({ day: dayOf[m.id]?.title, who: names[m.memberId], i: people.findIndex((p) => p.id === m.memberId), trip: trip.name, can: trip.isOwner || m.memberId === trip.member?.id })} />
       )}
-      {layer?.kind === "story" && <Story days={days} start={layer.i} onClose={close} />}
+      {layer?.kind === "story" && <Story days={stories} start={layer.i} onClose={close} />}
       {layer?.kind === "save" && <Save code={code} trip={trip} all={media} list={layer.list} days={days} names={names} say={say} onClose={close} onPick={() => { close(); setPicks(new Set()); }} onSaved={stop} />}
       {layer?.kind === "closed" && <Layer label="Adding is off" onClose={close}><div><Closed trip={trip} maker={maker} onClose={close} /></div></Layer>}
       {own && layer?.kind === "share" && <ShareTrip trip={own} onClose={close} />}

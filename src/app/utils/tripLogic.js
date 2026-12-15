@@ -92,20 +92,58 @@ export function tripLength(a, b) {
   return n === 1 ? "1 day" : `${n} days`;
 }
 
-// Photos (oldest first) by day. With trip dates, "Day 2" is the second day of the trip, also when nobody took a photo on day 1.
-export function albumDays(media, startsOn) {
+// Photos (oldest first) in the groups the album shows. The owner's dates decide: a one-day trip is one album
+// without day titles, a longer trip has "Day 1", "Day 2"… Photos taken outside the trip dates go last, in "Other dates".
+// Without trip dates: one group per date, counted from the first photo.
+export function albumDays(media, startsOn, endsOn) {
+  const end = endsOn || startsOn;
   const days = new Map();
   for (const m of media) {
-    const key = dayKey(m.takenAt);
+    let key = dayKey(m.takenAt);
+    if (startsOn && (key < startsOn || key > end)) key = "other";
+    else if (startsOn && end === startsOn) key = startsOn;
     if (!days.has(key)) days.set(key, []);
     days.get(key).push(m);
   }
-  const start = startsOn || [...days.keys()].sort()[0];
-  return [...days].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, list]) => {
-    const n = Math.round((Date.parse(key) - Date.parse(start)) / 864e5) + 1;
-    // Far from the trip (a wrong camera clock, or taken before it): the date says more than "Day 400".
-    return { key, list, title: n > 0 && n < 100 ? `Day ${n}` : dateRange(key, null, "short") };
+  const first = startsOn || [...days.keys()].sort()[0];
+  const groups = [...days].filter(([k]) => k !== "other").sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, list]) => {
+    const n = Math.round((Date.parse(key) - Date.parse(first)) / 864e5) + 1;
+    // Without trip dates a wrong camera clock could say "Day 400": the date says more.
+    return { key, list, title: startsOn && end === startsOn ? null : n > 0 && n < 100 ? `Day ${n}` : dateRange(key, null, "short") };
   });
+  if (days.has("other")) {
+    if (groups[0] && groups[0].title === null) groups[0].title = "The day";
+    groups.push({ key: "other", list: days.get("other"), title: "Other dates" });
+  }
+  return groups;
+}
+
+// When a phone video (MP4/MOV) was recorded: the movie header ("mvhd" in "moov") holds it in UTC.
+// Walks the top boxes with small reads, as "moov" is often at the end of a big file. read(offset, length) gives bytes.
+export async function videoDate(read, size) {
+  for (let at = 0, n = 0; at + 8 <= size && n < 64; n++) {
+    const h = new DataView(await read(at, 16));
+    if (h.byteLength < 8) return null;
+    const type = String.fromCharCode(h.getUint8(4), h.getUint8(5), h.getUint8(6), h.getUint8(7));
+    let len = h.getUint32(0);
+    if (len === 1 && h.byteLength >= 16) len = Number(h.getBigUint64(8));
+    else if (len === 0) len = size - at;
+    if (len < 8) return null;
+    if (type === "moov") {
+      const b = new Uint8Array(await read(at, Math.min(len, 4096)));
+      for (let p = 8; p + 16 <= b.length; p++) {
+        if (b[p] !== 0x6d || b[p + 1] !== 0x76 || b[p + 2] !== 0x68 || b[p + 3] !== 0x64) continue; // "mvhd"
+        const v = new DataView(b.buffer, b.byteOffset + p);
+        const secs = v.getUint8(4) === 1 ? Number(v.getBigUint64(8)) : v.getUint32(8);
+        const ms = (secs - 2082844800) * 1000; // seconds since 1904
+        // A camera without a clock writes 0: then the file's own date is used.
+        return ms > Date.UTC(2000, 0, 1) && ms < Date.now() + 2 * 864e5 ? localNaive(ms) : null;
+      }
+      return null;
+    }
+    at += len;
+  }
+  return null;
 }
 
 // Split files (in order) into ZIP parts no bigger than maxBytes each. A single larger file gets its own part.

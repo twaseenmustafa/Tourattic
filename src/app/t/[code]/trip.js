@@ -3,7 +3,7 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ArrowRight, Calendar, Check, ChevronLeft, ChevronRight, CircleCheck, Clock, Download, FolderArchive, Lock, Plus, RotateCcw, Settings, Share2, Smartphone, X } from "lucide-react";
 import { Brand, Empty, GoogleG, Layer, Person, api, formatBytes, longDay, photoCount, useToast, weekday } from "../../ui";
-import { DayCards, DayPart, Friends, Story, Viewer, keepPlace, measurePhotos, usePhotoLayer, usePhotoSize } from "../../album";
+import { DayCards, DayPart, Friends, Story, Viewer, keepPlace, usePhotoLayer, usePhotoSize } from "../../album";
 import { Picture, ShareTrip } from "../../ticket";
 import { Menu } from "../../menu";
 import { TripOptions } from "../../options";
@@ -191,9 +191,7 @@ function Album({ code, trip, reload }) {
     setPicks((old) => { const s = new Set(old); s.has(m.id) ? s.delete(m.id) : s.add(m.id); return s; });
   }, [openPhoto]);
   const hold = useCallback((id) => !picking.current && keepPlace(() => setPicks(new Set([id])), document.querySelector(`.tile[data-id="${id}"]`)), []);
-  const stories = useMemo(() => days.filter((d) => d.key !== "other"), [days]);
-  // Quietly look at each photo once, so a story can show the best ones.
-  useEffect(() => { if (stories.length) setTimeout(() => measurePhotos(stories.flatMap((d) => d.list)), 1500); }, [stories]); // a story is a day of the trip
+  const stories = useMemo(() => days.filter((d) => d.key !== "other"), [days]); // a story is a day of the trip
   const dayOf = useMemo(() => Object.fromEntries(days.flatMap((d) => d.list.map((m) => [m.id, d]))), [days]);
 
   if (error && !data) return <div className="full"><div className="top"><Brand /></div><Empty art="looking" title="The album did not open" text={error}><button className="btn" onClick={load}>Try again</button></Empty></div>;
@@ -315,6 +313,8 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
   const [busy, setBusy] = useState(null);
   const [each, setEach] = useState(null); // how far saving one by one has come
   const [ready, setReady] = useState(null); // iPhone: the next group, fetched and waiting for a tap
+  const gone = useRef(false);
+  useEffect(() => () => { gone.current = true; }, []);
   const target = list || all;
   const parts = useMemo(() => planZip(target, (id) => names[id], trip.name), [target]);
   const groups = useMemo(() => groupsOf(target), [target]);
@@ -336,6 +336,7 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
   }
   async function oneByOne() {
     for (let i = 0; i < target.length; i++) {
+      if (gone.current) return;
       setEach(i + 1);
       const a = Object.assign(document.createElement("a"), { href: fileUrl(code, target[i]), download: target[i].name });
       document.body.append(a);
@@ -343,7 +344,7 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
       a.remove();
       await new Promise((r) => setTimeout(r, 800));
     }
-    finish(phone ? "Saved. They are in Downloads and in your gallery." : "Saved. Look in your Downloads.");
+    if (!gone.current) finish(phone ? "Sent to your Downloads. Your gallery shows them too." : "Sent to your Downloads.");
   }
   async function prepare(i) {
     setBusy("get");
@@ -388,7 +389,7 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
   } else if (busy === "get") {
     body = <p className="muted" role="status">Getting the photos ready…</p>;
   } else if (each !== null) {
-    body = <><p className="muted num" role="status">Saving {each} of {target.length}…</p><div className="meter"><i style={{ width: `${(each / target.length) * 100}%` }} /></div>{!phone && <p className="small muted">If the browser asks, allow it to save many files.</p>}</>;
+    body = <><p className="muted num" role="status">Saving {each} of {target.length}…</p><div className="meter"><i style={{ width: `${(each / target.length) * 100}%` }} /></div><p className="small muted">If the browser asks, allow it to save many files.</p></>;
   } else if (zip) {
     body = <>
       <p className="small muted">This is big, so it comes in {parts.length} parts. Tap each one.</p>
@@ -419,7 +420,7 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
         <h2>{byDay ? "Which day?" : "Save photos"}</h2>
         {!byDay && <p className="muted num">{what ? `${what.title || longDay(what.key)}: ` : ""}{photoCount(target.length)}, {size(target)}</p>}
         {body}
-        <button className="btn q wide" onClick={onClose}>{done.size ? "Done" : "Cancel"}</button>
+        <button className="btn q wide" onClick={onClose}>{each !== null ? "Stop" : done.size ? "Done" : "Cancel"}</button>
       </div>
     </Layer>
   );

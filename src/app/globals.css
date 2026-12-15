@@ -141,7 +141,7 @@ a { color: var(--primary); }
 .trip .open { position: absolute; inset: 0; z-index: 2; border-radius: inherit; outline-offset: -5px; }
 .glass { position: relative; background: color-mix(in srgb, var(--tint, #fff) 76%, transparent); border: 1.5px solid rgb(255 255 255 / 70%); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
 .count { margin: 4px; height: 36px; padding: 0 14px; border-radius: 18px; display: inline-flex; align-items: center; font-size: 16px; font-weight: 600; }
-.trip .count { position: relative; z-index: 1; margin: 0; height: 32px; padding: 0 4px; gap: 8px; font-size: 15px; text-shadow: 0 1px 8px rgb(14 17 20 / 50%); }
+.trip .count { position: relative; z-index: 1; margin: 0; height: 32px; padding: 0 12px 0 10px; gap: 8px; font-size: 15px; border-radius: 16px; background: rgb(14 17 20 / 60%); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .trip .count i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #fff; }
 .trip .bar { position: relative; z-index: 1; width: 100%; display: flex; align-items: flex-end; gap: 12px; padding: 0 0 2px 6px; }
 .trip .bar .btn { position: relative; z-index: 3; }
@@ -525,6 +525,7 @@ dialog::backdrop { background: rgb(22 25 28 / 60%); animation: fade 260ms var(--
 /* Story: a bar for each photo fills in 5 seconds; the bar's own animation moves the story on, so both stay in step. */
 .story > div:has(.story-top) { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; outline: 0; }
 .story-top { width: 100%; transition: opacity 200ms; }
+.story-top .grow, .story-line { pointer-events: none; } /* taps go through to the photo */
 .story-top .row { gap: 8px; }
 .story-top .small { color: rgb(255 255 255 / 82%); }
 .bars { display: flex; gap: 4px; width: 100%; margin-bottom: 12px; }

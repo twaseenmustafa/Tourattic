@@ -291,21 +291,18 @@ export function DayCards({ days, onOpen }) {
 }
 
 // The day's photos follow each other slowly. A tap on the photo shows the next one at once.
-// How good each photo looks, read once from the small copy the album already loaded. Kept while the page is open.
+// How good each photo looks, read from the small copies the album has already loaded (no extra downloads).
 const looks = new Map();
-export async function measurePhotos(list) {
-  for (const m of list) {
-    if (isVideo(m) || looks.has(m.id)) continue;
-    looks.set(m.id, null);
-    const img = new Image();
-    img.src = url(m, "thumb");
-    await img.decode().then(() => looks.set(m.id, measureImage(img)), () => {});
-    await new Promise((r) => (window.requestIdleCallback || setTimeout)(r));
+function measureLoaded() {
+  for (const img of document.querySelectorAll("[data-id] img")) {
+    const id = img.closest("[data-id]").dataset.id;
+    if (!looks.get(id) && img.complete && img.naturalWidth) looks.set(id, measureImage(img));
   }
 }
 
 // The best few photos of a day, each with a short line. A photo not measured yet still counts, with a middle score.
 function highlightsOf(day, days) {
+  measureLoaded();
   const items = pictures(day).map((m) => ({ id: m.id, takenAt: m.takenAt, memberId: m.memberId, m: looks.get(m.id) || null, photo: m }));
   const picked = pickHighlights(items, 8);
   // The trip's first story opens with a hello, its last one ends with a goodbye.

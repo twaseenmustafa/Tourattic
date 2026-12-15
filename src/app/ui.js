@@ -93,11 +93,19 @@ export function Layer({ kind = "sheet", label, onClose, children, ...rest }) {
     d.querySelector("[data-focus]")?.focus();
     return () => d.close();
   }, []);
+  // Esc or a tap outside: the layer slides back down, then closes.
+  const shut = () => {
+    const d = ref.current;
+    if (d.classList.contains("leaving")) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return onClose();
+    d.classList.add("leaving");
+    setTimeout(onClose, 200);
+  };
   return (
     <dialog ref={ref} className={kind} aria-label={label}
-      onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); onClose(); }}
+      onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); shut(); }}
       onClose={(e) => e.target === ref.current && !ref.current.open && onClose()}
-      onClick={(e) => kind.startsWith("sheet") && e.target === ref.current && onClose()} {...rest}>
+      onClick={(e) => (kind.startsWith("sheet") || kind.includes("look")) && e.target === ref.current && shut()} {...rest}>
       {children}
     </dialog>
   );

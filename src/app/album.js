@@ -363,8 +363,8 @@ export function Story({ days, start, names = {}, onClose }) {
         <p key={now.m.id} className="story-line">{now.line}</p>
         <button className="sr" onClick={() => go(p - 1)}>Previous photo</button>
         <button className="sr" onClick={() => go(p + 1)}>Next photo</button>
-        <button className="side back" aria-label="Previous photo" onClick={() => go(p - 1)}><ChevronLeft size={28} aria-hidden="true" /></button>
-        <button className="side next" aria-label="Next photo" onClick={() => go(p + 1)}><ChevronRight size={28} aria-hidden="true" /></button>
+        <button className="story-side back" aria-label="Previous photo" onClick={() => go(p - 1)}><ChevronLeft size={28} aria-hidden="true" /></button>
+        <button className="story-side next" aria-label="Next photo" onClick={() => go(p + 1)}><ChevronRight size={28} aria-hidden="true" /></button>
       </div>
     </Layer>
   );

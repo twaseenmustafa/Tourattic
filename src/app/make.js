@@ -14,11 +14,15 @@ function Month({ from, to, onPick }) {
   const turn = (n) => { const d = new Date(Date.UTC(y, m + n, 1)); setAt([d.getUTCFullYear(), d.getUTCMonth()]); };
   const title = new Date(Date.UTC(y, m, 1)).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
   const pick = (d) => onPick(from && !to && d >= from ? { startsOn: from, endsOn: d } : { startsOn: d, endsOn: null });
+  const now = new Date();
+  const today = iso(now.getFullYear(), now.getMonth(), now.getDate());
+  const toToday = () => { setAt([now.getFullYear(), now.getMonth()]); pick(today); };
   return (
     <div>
       <div className="month-top">
+        <span className="grow" aria-live="polite">{title}</span>
+        <button type="button" className="today-btn" onClick={toToday}>Today</button>
         <button type="button" aria-label="Month before" onClick={() => turn(-1)}><ChevronLeft aria-hidden="true" /></button>
-        <span aria-live="polite">{title}</span>
         <button type="button" aria-label="Month after" onClick={() => turn(1)}><ChevronRight aria-hidden="true" /></button>
       </div>
       <div className="month">
@@ -28,10 +32,11 @@ function Month({ from, to, onPick }) {
           const d = iso(y, m, i + 1);
           const end = to || from;
           const on = from && d >= from && d <= end;
-          const cls = [on && from !== end && "on", (d === from || (on && d === end)) && "edge", d === from && "from", d === end && "until"].filter(Boolean).join(" ");
+          const cls = [on && from !== end && "on", (d === from || (on && d === end)) && "edge", d === from && "from", d === end && "until", d === today && "today"].filter(Boolean).join(" ");
           return <button type="button" key={d} className={cls} aria-label={longDay(d)} aria-pressed={Boolean(on)} onClick={() => pick(d)}>{i + 1}</button>;
         })}
       </div>
+      <p className="small muted month-hint">{from && !to ? "Tap the last day too, or go on for one day." : "Tap the first day, then the last day."}</p>
     </div>
   );
 }

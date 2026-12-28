@@ -32,9 +32,9 @@ export function Gather({ photos, friends }) {
       from = tiles.map((t, i) => { const a = t.getBoundingClientRect(), b = slots[(i % 4) * 3 + Math.floor(i / 4)].getBoundingClientRect(); return [b.left - a.left, b.top - a.top, b.width / a.width]; }); p = -1; wake();
     };
     const paint = () => {
-      tiles.forEach((t, i) => { const k = ease(clamp((p - 0.14 - ((i * 5) % 12) * 0.022) / 0.5)), [x, y, s] = from[i], r = 1 - k; t.style.transform = `translate3d(${x * r}px, ${y * r - Math.sin(k * Math.PI) * 46}px, 0) scale(${1 + (s - 1) * r})`; });
-      phones.forEach((f, i) => { const k = ease(clamp((p - 0.3 - i * 0.03) / 0.42)); f.style.transform = `translate3d(0, ${k * 90}px, 0) scale(${1 - k * 0.08})`; f.style.opacity = 1 - clamp(k * 1.25); });
-      const a = ease(clamp((p - 0.3) / 0.2)), b = ease(clamp((p - 0.42) / 0.22));
+      tiles.forEach((t, i) => { const k = ease(clamp((p - 0.05 - ((i * 5) % 12) * 0.024) / 0.5)), [x, y, s] = from[i], r = 1 - k, up = Math.sin(k * Math.PI); t.style.transform = `translate3d(${x * r}px, ${y * r - up * 64}px, 0) rotate(${up * (((i * 7) % 5) - 2) * 3.4}deg) scale(${(1 + (s - 1) * r) * (1 + up * 0.13)})`; });
+      phones.forEach((f, i) => { const k = ease(clamp((p - 0.24 - i * 0.03) / 0.4)); f.style.transform = `translate3d(0, ${k * 90}px, 0) scale(${1 - k * 0.08})`; f.style.opacity = 1 - clamp(k * 1.25); });
+      const a = ease(clamp((p - 0.3) / 0.24)), b = ease(clamp((p - 0.35) / 0.24));
       one.style.transform = `translate3d(0, ${-105 * a}%, 0)`; two.style.transform = `translate3d(0, ${105 - 105 * b}%, 0)`;
     };
     const tick = (now) => {

@@ -120,7 +120,7 @@ export async function startCrew(canvas, small) {
   let clock = 0, slow = 0, sized = false;
   const all = FRIENDS.map((f, i) => ({ f, i, mood: f.rest, since: -9, until: Infinity, taps: 0, look: { ...LOOKS[f.rest] }, yaw: 0, pitch: 0, tilt: 0, lean: 0, arms: [0, 0], y: 0, vy: 0, squash: 0, vs: 0, blink: 1.5 + i * 0.9, act: 2 + i * 1.7, wave: -9, glance: 0 }));
   const feel = (s, mood, secs) => { s.mood = mood; s.since = clock; s.until = clock + secs; };
-  const hop = (s, v) => { if (s.y < 0.02) { s.vy = v; s.vs -= 3; } };
+  const hop = (s, v) => { if (s.y < 0.02) { s.vy = v; s.vs -= 1; } };
 
   return {
     /** Loads the heads of these friends; draw() leaves out the ones that are not here yet. */
@@ -129,7 +129,7 @@ export async function startCrew(canvas, small) {
     poke(i) {
       const s = all[i], n = s.taps++ % 3;
       feel(s, s.f.pokes[n], [2, 2.6, 3][n]);
-      if (i === 0) hop(s, n === 0 ? 4 : 0); else if (i === 1) { s.vs -= 5; if (n === 2) hop(s, 3); } else hop(s, i === 2 ? 7 : 5.5);
+      if (i === 0) hop(s, n === 0 ? 4 : 0); else if (i === 1) { s.vs -= 2.3; if (n === 2) hop(s, 3); } else hop(s, i === 2 ? 7 : 5.5);
       if (i === 2 || (i === 3 && n !== 1)) s.wave = clock;
     },
     hello() { all.forEach((s) => { if (s.i === 2 || s.i === 3) { s.wave = clock + s.i * 0.35 - 0.5; hop(s, 4.5); } }); },
@@ -150,7 +150,7 @@ export async function startCrew(canvas, small) {
         for (const n in want) s.look[n] += (want[n] - s.look[n]) * mk;
         const awake = s.mood !== "sleep", age = t - s.since, beat = t * f.calm + who * 1.9;
         // Now and then a friend does something by itself: looks at a neighbour, waves, sighs.
-        if (t > s.act && s.until === Infinity) { s.act = t + 4 + ((who * 7 + Math.floor(t)) % 5); s.glance = [0.3, -0.3, 0, 0.22, -0.25][Math.floor(t + who * 3) % 5]; if (awake && who === 2 && Math.floor(t) % 2) s.wave = t; if (awake && who === 3) s.vs -= 2.5; }
+        if (t > s.act && s.until === Infinity) { s.act = t + 4 + ((who * 7 + Math.floor(t)) % 5); s.glance = [0.3, -0.3, 0, 0.22, -0.25][Math.floor(t + who * 3) % 5]; if (awake && who === 2 && Math.floor(t) % 2) s.wave = t; if (awake && who === 3) s.vs -= 1.2; }
         // Where the head goes
         let yaw = s.glance * (awake ? 1 : 0.3), pitch = awake ? 0.02 : -0.16, tilt = Math.sin(beat * 0.9) * 0.02, lean = Math.sin(beat * 0.7) * 0.012;
         if (eyes && awake) { yaw = clamp((eyes[0] - x) / (U * 9), -1, 1) * 0.4; pitch = clamp((floor - f.pz * U - eyes[1]) / (U * 8), -1, 1) * 0.23; }
@@ -162,7 +162,7 @@ export async function startCrew(canvas, small) {
         if (who === 2 && awake) tilt += 0.07 * Math.sin(beat * 0.55);
         s.yaw += (clamp(yaw, -0.41, 0.41) - s.yaw) * ease(0.15); s.pitch += (clamp(pitch, -0.24, 0.24) - s.pitch) * ease(0.15); s.tilt += (tilt - s.tilt) * ease(0.2); s.lean += (lean - s.lean) * ease(0.2);
         // Hops with weight: gravity, then one soft squash on landing
-        if (s.y > 0 || s.vy > 0) { s.vy -= 34 * dt; s.y += s.vy * dt; if (s.y <= 0) { s.vs -= Math.min(5, -s.vy * 0.75); s.y = 0; s.vy = 0; } }
+        if (s.y > 0 || s.vy > 0) { s.vy -= 34 * dt; s.y += s.vy * dt; if (s.y <= 0) { s.vs -= Math.min(2.3, -s.vy * 0.34); s.y = 0; s.vy = 0; } }
         for (let n = 0; n < 3; n++) { s.vs += (-s.squash * 210 - s.vs * 17) * (dt / 3); s.squash += s.vs * (dt / 3); }
         const breath = Math.sin(beat * (awake ? 1.7 : 1.1)) * (awake ? 0.006 : 0.012), q = clamp(s.squash + breath, -0.1, 0.12);
         s.blink -= dt; if (s.blink < -0.14) s.blink = 1.8 + ((who * 5 + Math.floor(t * 3)) % 7) * 0.5;

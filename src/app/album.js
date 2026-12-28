@@ -7,7 +7,7 @@ import { ArrowRight, Check, ChevronLeft, ChevronRight, ChevronUp, Pause, Downloa
 import { useZoom } from "./zoom";
 import { isApplePhone, savesByShare } from "./utils/device";
 import { download, getFile, shareFiles } from "./utils/saveFile";
-import { Ask, Layer, Person, api, colourOf, firstLetter, formatBytes, glide, longDay, photoCount, shortDay, useLayer, useToast, weekday } from "./ui";
+import { Ask, Layer, Person, api, colourOf, firstLetter, fit, formatBytes, glide, longDay, photoCount, shortDay, useLayer, useToast, weekday } from "./ui";
 
 const isVideo = (m) => m.mime.startsWith("video/");
 const shape = (m) => (m.width && m.height ? m.width / m.height : 1);
@@ -424,7 +424,7 @@ export function Memory({ trip, years, onClose }) {
       <div>
         <button className="btn n low" data-focus onClick={onClose}><X size={22} aria-hidden="true" />Close</button>
         <div className="stack" style={{ gap: 20, width: "100%" }}>
-          <div><h2 style={{ fontSize: 52 }}>{trip.name}</h2><p className="strong">{years === 1 ? "A year ago" : `${years} years ago`}</p></div>
+          <div className="memory"><h2 style={{ ...fit(trip.name), fontSize: "min(52px, var(--fit, 99px))" }}>{trip.name}</h2><p className="strong">{years === 1 ? "A year ago" : `${years} years ago`}</p></div>
           <a className="btn n wide" href={`/t/${trip.code}`}><ArrowRight size={22} aria-hidden="true" />See the photos</a>
         </div>
       </div>

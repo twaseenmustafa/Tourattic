@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { renderSVG } from "uqr";
 import { Check, Copy, Image as ImageIcon, Lock, MessageCircle, QrCode, Share2 } from "lucide-react";
-import { Layer, api, useToast } from "./ui";
+import { Layer, api, fit, useToast } from "./ui";
 import { useTripUploader } from "./hooks/useTripUploader";
 import { dateRange, tripLength } from "./utils/tripLogic";
 import { LOOKS } from "./utils/looks";
@@ -26,7 +26,7 @@ const Fact = ({ a, b }) => <div><dt>{a}</dt><dd>{b}</dd></div>;
 // The picture decides the order: a wide picture first, the sea puts the name first, a tall one carries the name.
 export function Ticket({ trip }) {
   const order = lookOf(trip).order;
-  const name = <h2 className="name">{trip.name}</h2>;
+  const name = <h2 className="name" style={fit(trip.name)}>{trip.name}</h2>;
   const picture = <div className="pic"><Picture trip={trip} />{order === "tall" && name}</div>;
   return (
     <div className={`ticket ${order}`} style={lookStyle(trip)}>
@@ -51,7 +51,7 @@ export function TinyTicket({ trip }) {
     <div className="tiny">
       <div className="pic">{trip.look ? <Picture trip={trip} /> : <ImageIcon size={28} aria-hidden="true" />}</div>
       <div className="words">
-        {trip.name ? <p className="slab">{trip.name}</p> : <u />}
+        {trip.name ? <p className="slab" style={fit(trip.name)}>{trip.name}</p> : <u />}
         {days ? <p className="strong">{days}</p> : <u />}
         <p className="muted cut">From {trip.from || "you"}</p>
       </div>

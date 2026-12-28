@@ -32,7 +32,7 @@ Tourattic is one link for the whole trip. Friends open it, join, and add their p
       <h3>1. Make a trip</h3>
       <p>A name, the days, a picture. It becomes a ticket with a QR code.</p>
       <h3>2. Send the link</h3>
-      <p>In the group chat, the link shows as a little picture that says whose photos are missing: yours.</p>
+      <p>In the group chat, the link shows as the trip's ticket: its name, its days, and "Add your photos".</p>
       <h3>3. Friends join and add photos</h3>
       <p>With Google, or with only a name. You can add a secret code.</p>
       <h3>4. Look back</h3>

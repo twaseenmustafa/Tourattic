@@ -2,7 +2,7 @@
 // One trip link, for everyone: the invitation first, then the album. The maker of the trip also gets Share and Options.
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ArrowRight, Calendar, Check, ChevronLeft, ChevronRight, CircleCheck, Clock, Download, FolderArchive, Image as ImageIcon, Lock, Play, Plus, RotateCcw, Settings, Share2, Smartphone, X } from "lucide-react";
-import { Brand, Empty, GoogleG, Layer, Person, api, formatBytes, longDay, photoCount, useToast, weekday } from "../../ui";
+import { Brand, Empty, GoogleG, Layer, Person, api, fit, formatBytes, longDay, photoCount, useToast, weekday } from "../../ui";
 import { DayCards, DayPart, Friends, Story, Viewer, keepPlace, usePhotoLayer, usePhotoSize } from "../../album";
 import { Picture, ShareTrip } from "../../ticket";
 import { Crew } from "../../crew/crew";
@@ -132,7 +132,7 @@ function Invitation({ code, trip, error: authError, onJoined }) {
       <div className="join">
         <div className="who">
           <p className="row strong"><Person name={trip.ownerName || "?"} />{first(trip.ownerName)} invited you</p>
-          <h1>{trip.name}</h1>
+          <h1 style={fit(trip.name)}>{trip.name}</h1>
           {days && <p className="muted">{days}</p>}
         </div>
         <div className="ways">
@@ -249,7 +249,7 @@ function Album({ code, trip, reload }) {
               ) : <><Brand />{trip.member && <span className="row small strong"><Person name={trip.member.name} i={data.members.findIndex((m) => m.id === trip.member.id)} size={40} /><span className="only-wide">You</span></span>}</>}
             </div>
             <div className="inner">
-              <div><h1>{trip.name}</h1><p aria-live="polite">{picker ? `${photoCount(shown.length)} by ${picker.name}` : <><span className="only-phone">{said(dateRange(trip.startsOn, trip.endsOn, "short"))}</span><span className="only-wide">{said(dateRange(trip.startsOn, trip.endsOn))}</span></>}</p></div>
+              <div><h1 style={fit(trip.name)}>{trip.name}</h1><p aria-live="polite">{picker ? `${photoCount(shown.length)} by ${picker.name}` : <><span className="only-phone">{said(dateRange(trip.startsOn, trip.endsOn, "short"))}</span><span className="only-wide">{said(dateRange(trip.startsOn, trip.endsOn))}</span></>}</p></div>
               {media.length > 0 && <div className="do">{Add}<button className="btn w" onClick={saveAll}><Download size={22} aria-hidden="true" />Save all</button></div>}
               {media.length > 0 && <div className="only-wide" style={{ display: "contents" }}><DayCards days={stories} onOpen={(i) => open({ kind: "story", i })} /></div>}
             </div>

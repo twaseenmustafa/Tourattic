@@ -18,6 +18,8 @@ const inWords = (iso, options) => new Date(iso).toLocaleDateString("en-GB", { ..
 export const shortDay = (iso) => inWords(iso, { day: "numeric", month: "short" });
 export const weekday = (iso) => inWords(iso, { weekday: "long" });
 export const longDay = (iso) => inWords(iso, { day: "numeric", month: "long" });
+/** Tells the styles how long the longest word of a trip name is, so that the name can shrink to fit. */
+export const fit = (name) => ({ "--word": Math.max(...name.split(/[\s-]+/).map((w) => w.length)) });
 export const photoCount = (n) => (n ? `${n} ${n === 1 ? "photo" : "photos"}` : "No photos yet");
 
 export async function api(url, { method = "GET", body } = {}) {

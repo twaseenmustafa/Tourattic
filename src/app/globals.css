@@ -46,7 +46,7 @@ a { color: var(--primary); }
 
 /* Softer corners, like on a phone, where the browser can draw them */
 @supports (corner-shape: superellipse(1.5)) {
-  .cover, .day, .day img, .trip, .trip .bar, .ticket, .ticket .pic, .tiny, .tiny .pic, .sheet, .page-layer, .look-tile, .tile, .field input { corner-shape: superellipse(1.5); }
+  .cover, .day, .day img, .trip, .trip .bar, .ticket, .ticket .pic, .tiny, .tiny .pic, .sheet, .page-layer, .look-tile, .tile, .plate, .field input { corner-shape: superellipse(1.5); }
 }
 
 /* Buttons: 48 or 56 high, one blue button on a page */
@@ -451,7 +451,7 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 
 /* Sending */
 .ring { position: relative; width: 220px; height: 220px; }
-.ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring > svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 .ring circle { fill: none; stroke: var(--fold); stroke-width: 10; }
 .ring circle + circle { stroke: var(--primary); stroke-linecap: round; transition: stroke-dashoffset 500ms var(--ease); }
 .ring div { position: absolute; inset: 0; display: grid; place-content: center; gap: 4px; }
@@ -564,7 +564,7 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 /* Main website */
 .site .site-bar { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; min-height: 64px; padding: 8px 16px 8px 20px; }
 /* First screen: a window lights the wall, the word stands behind the friends */
-.first, .last { position: relative; display: flex; flex-direction: column; overflow: hidden; isolation: isolate; }
+.first, .bye { position: relative; display: flex; flex-direction: column; overflow: hidden; isolation: isolate; }
 .first { height: max(600px, 100svh); background: linear-gradient(#bdd0dc, #d3e0e8 52%, #e6ecee 80%, var(--bg)); }
 .first::before, .first::after { content: ""; position: absolute; z-index: -1; inset: -20% auto auto -8%; width: 46%; height: 120%; background: linear-gradient(100deg, rgb(255 252 244 / 75%), rgb(255 252 244 / 0%)); filter: blur(28px); transform: skewX(-24deg); }
 .first::after { inset: -20% auto auto 46%; width: 15%; opacity: 0.55; }
@@ -597,12 +597,12 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 
 .part { padding: 72px 16px 0; display: flex; flex-direction: column; gap: 28px; }
 .part h2 { font-size: clamp(36px, 5.4vw, 72px); text-align: center; }
-.tile { position: relative; border-radius: 34px; overflow: hidden; background: var(--tint, #fff); }
-.tile h3 { font-size: 28px; font-weight: 300; letter-spacing: -0.02em; }
+.plate { position: relative; border-radius: 34px; overflow: hidden; background: var(--tint, #fff); }
+.plate h3 { font-size: 28px; font-weight: 300; letter-spacing: -0.02em; }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 20px; }
 .step { position: relative; padding-top: 112px; }
 .step .peek { width: 250px; top: 0; translate: -50% -14px; transition: transform 1.3s 250ms cubic-bezier(0.16, 1, 0.3, 1); }
-.step .tile { height: 300px; padding: 26px 24px; display: flex; flex-direction: column; justify-content: space-between; gap: 20px; }
+.step .plate { height: 300px; padding: 26px 24px; display: flex; flex-direction: column; justify-content: space-between; gap: 20px; }
 .step h3 { display: flex; gap: 14px; align-items: baseline; }
 .step h3 b { font-size: inherit; font-weight: 300; color: var(--primary); opacity: 0.55; }
 .fake { pointer-events: none; }
@@ -610,7 +610,7 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .three img { width: 100%; height: auto; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 14px; }
 .bento { display: grid; gap: 16px; }
-.bento .tile { min-height: 400px; display: flex; flex-direction: column; justify-content: space-between; gap: 24px; padding: 28px 24px; }
+.bento .plate { min-height: 400px; display: flex; flex-direction: column; justify-content: space-between; gap: 24px; padding: 28px 24px; }
 .bento h3 { display: flex; align-items: center; gap: 12px; }
 .bento h3 svg { color: var(--primary); }
 .many { --tint: var(--mist); align-items: center; text-align: center; }
@@ -624,16 +624,16 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 .loupe > img { width: 100%; height: 100%; object-fit: cover; }
 .glass-round { position: absolute; top: 0; left: 0; width: clamp(132px, 15vw, 210px); aspect-ratio: 1; border-radius: 50%; overflow: hidden; border: 5px solid #fff; box-shadow: 0 18px 40px -8px rgb(34 41 46 / 38%); pointer-events: none; }
 .glass-round img { position: absolute; top: -5px; left: -5px; max-width: none; object-fit: cover; transform-origin: 0 0; }
-.back { --tint: var(--lilac); }
-.back .three img { aspect-ratio: 1; transition: transform 900ms calc(var(--i) * 90ms + 200ms) cubic-bezier(0.16, 1, 0.3, 1), opacity 400ms calc(var(--i) * 90ms + 200ms); }
-.own { --tint: var(--butter); }
-.own p { margin-top: 10px; color: var(--muted); text-wrap: balance; }
-.own .crew { width: min(300px, 84%); align-self: center; margin: -10px 0 -34px; }
+.saved { --tint: var(--lilac); }
+.saved .three img { aspect-ratio: 1; transition: transform 900ms calc(var(--i) * 90ms + 200ms) cubic-bezier(0.16, 1, 0.3, 1), opacity 400ms calc(var(--i) * 90ms + 200ms); }
+.kept { --tint: var(--butter); }
+.kept p { margin-top: 10px; color: var(--muted); text-wrap: balance; }
+.kept .crew { width: min(300px, 84%); align-self: center; margin: -10px 0 -34px; }
 
 /* The day ends: the friends fall asleep in front of the name */
-.last { min-height: max(620px, 100svh); margin-top: -2px; padding-top: 24svh; background: linear-gradient(var(--bg), #dfe0e4 22%, #b9c4d1 56%, #8fa2b6); }
-.last .giant { color: #f4f2ee; font-size: min(19.6vw, 46svh); }
-.last > a { align-self: center; z-index: 2; padding: 10px 16px 14px; color: #17222c; }
+.bye { min-height: max(620px, 100svh); margin-top: -2px; padding-top: 24svh; background: linear-gradient(var(--bg), #dfe0e4 22%, #b9c4d1 56%, #8fa2b6); }
+.bye .giant { color: #f4f2ee; font-size: min(19.6vw, 46svh); }
+.bye > a { align-self: center; z-index: 2; padding: 10px 16px 14px; color: #17222c; }
 
 /* Things that rise into view (only when the page can move them) */
 .moves .rise { opacity: 0; transform: translateY(48px); transition: opacity 700ms, transform 1.2s cubic-bezier(0.16, 1, 0.3, 1); }
@@ -646,26 +646,26 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
   .message .btn { min-height: 64px; border-radius: 32px; min-width: 220px; font-size: 20px; }
   .part { width: 100%; max-width: 1360px; margin: 0 auto; padding: 120px 40px 0; gap: 48px; }
   .bento { grid-template-columns: 5fr 7fr; gap: 20px; }
-  .bento .tile { min-height: 480px; padding: 36px; border-radius: 40px; }
+  .bento .plate { min-height: 480px; padding: 36px; border-radius: 40px; }
   .bento .sharp { padding: 0; }
-  .bento .back { grid-column: 1; grid-row: 2; }
-  .bento .own { grid-column: 2; flex-direction: row; align-items: flex-end; }
-  .own .crew { width: 48%; margin: 0 -10px -36px 0; align-self: flex-end; }
-  .own > div:first-child { align-self: flex-start; flex: 1; }
-  .tile h3 { font-size: clamp(26px, 2.6vw, 38px); }
+  .bento .saved { grid-column: 1; grid-row: 2; }
+  .bento .kept { grid-column: 2; flex-direction: row; align-items: flex-end; }
+  .kept .crew { width: 48%; margin: 0 -10px -36px 0; align-self: flex-end; }
+  .kept > div:first-child { align-self: flex-start; flex: 1; }
+  .plate h3 { font-size: clamp(26px, 2.6vw, 38px); }
   .sharp h3 { padding: 32px 36px; }
 }
 @media (min-width: 1000px) {
   .steps { grid-template-columns: repeat(3, 1fr); gap: 20px; }
   .step { padding-top: 26%; }
   .step .peek { width: 74%; translate: -50% -5%; }
-  .step .tile { height: 340px; padding: 32px; border-radius: 40px; }
+  .step .plate { height: 340px; padding: 32px; border-radius: 40px; }
   .step .tiny { zoom: 0.92; }
 }
 @media (min-width: 700px) and (max-width: 999px) {
   .steps { width: min(100%, 460px); margin: 0 auto; }
-  .bento .own { flex-direction: column; align-items: stretch; }
-  .bento .own .crew { width: 78%; align-self: center; margin: 0 0 -36px; }
+  .bento .kept { flex-direction: column; align-items: stretch; }
+  .bento .kept .crew { width: 78%; align-self: center; margin: 0 0 -36px; }
 }
 @media (max-height: 520px) {
   .gather .stay { min-height: 0; padding: 10px 20px; gap: 6px; }
@@ -680,7 +680,7 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 @media (max-width: 699px), (orientation: portrait) {
   .scene .crew { width: min(100%, 58svh); margin-bottom: max(8px, 2svh); }
   .giant { bottom: calc(min(100vw, 58svh) * 0.6); font-size: 20.8vw; }
-  .last .giant { font-size: 20.2vw; }
+  .bye .giant { font-size: 20.2vw; }
 }
 @media (max-width: 699px) {
   .gather { height: 220svh; }

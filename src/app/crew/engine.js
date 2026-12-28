@@ -26,7 +26,7 @@ const FRIENDS = [
   { cz: 5.7, pz: 5.4, eye: [0.62, -0.28], cheek: [1.05, -0.72], mouth: [-0.72, 0.44], rest: "glad", pokes: ["wow", "laugh", "shy"], calm: 1.25 },
   { cz: 5.35, pz: 5.0, eye: [0.7, 0.32], cheek: [1.12, -0.16], mouth: [-0.32, 0.46], rest: "laugh", pokes: ["laugh", "wow", "laugh"], calm: 1.1 },
 ];
-const HEAD = 6.2, BODY = 5.4, ARM = 3.2, SHADE = 9, NECK = 3.45, SHOULDER = [0.98, 3.0];
+const HEAD = 6.2 /* Cloud: 6.7 */, BODY = 5.4, ARM = 3.2, SHADE = 9, NECK = 3.45, SHOULDER = [0.98, 3.0];
 
 const V = `#version 300 es
 in vec2 a;uniform vec2 view;uniform vec4 box;uniform mat3x2 m;out vec2 p;
@@ -37,7 +37,8 @@ void main(){vec2 f=(p-box.xy)/(box.zw-box.xy);vec4 c=texture(art,cell.xy+vec2(f.
 const FACE = `#version 300 es
 precision highp float;in vec2 p;uniform sampler2D art,depth;uniform float cz,pz,who,px;uniform vec2 look,eye,cheek,mouth,gaze;
 uniform float open,joy,curve,gape,brow,blush;uniform vec4 tint;out vec4 o;
-const float FR=6.2,YS=.139626,PS=.244346;
+#define FR (who<.5?6.7:6.2)
+const float YS=.139626,PS=.244346;
 float deep(vec2 q){vec2 f=clamp(vec2(q.x,cz-pz-q.y)/FR+.5,.02,.98);return texture(depth,vec2((who+f.x)*.25,f.y)).r*2.-.3;}
 vec2 turn(vec2 q,float z,vec2 v){float s=sin(v.y),c=cos(v.y);float y=q.y*c+z*s,k=z*c-q.y*s;return vec2(q.x*cos(v.x)+k*sin(v.x),y);}
 vec4 cellAt(vec2 g,vec2 q){vec2 f=vec2(q.x,cz-pz-q.y)/FR+.5;if(f.x<.004||f.y<.004||f.x>.996||f.y>.996)return vec4(0.);return texture(art,vec2((g.x+f.x)/7.,(g.y+f.y)/3.));}
@@ -92,10 +93,10 @@ export async function startCrew(canvas, small) {
   const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: "low-power" });
   if (!gl) return null;
   const load = async (name, mips) => {
-    const img = new Image(); img.src = `/crew/${name}.webp`; await img.decode();
+    // Decoded away from the page's own thread, so loading never makes a scroll stutter.
+    const img = await fetch(`/crew/${name}.webp`).then((r) => (r.ok ? r.blob() : Promise.reject(r.status))).then((b) => createImageBitmap(b, { premultiplyAlpha: "premultiply", colorSpaceConversion: "none" }));
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); img.close();
     if (mips) gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -110,6 +111,8 @@ export async function startCrew(canvas, small) {
   const [pic, face] = [link(PIC), link(FACE)];
   const heads = [], loading = [];
   const [parts, depth] = [await load("parts", true), await load("depth")];
+  const later = gl.getExtension("KHR_parallel_shader_compile");
+  for (const x of [pic, face]) while (later && !gl.isContextLost() && !gl.getProgramParameter(x.p, later.COMPLETION_STATUS_KHR)) await new Promise((r) => setTimeout(r, 30));
   if (![pic, face].every((x) => gl.getProgramParameter(x.p, gl.LINK_STATUS))) { console.warn(gl.getProgramInfoLog(face.p), gl.getShaderInfoLog(gl.getAttachedShaders(face.p)[1])); return null; }
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
@@ -187,7 +190,7 @@ export async function startCrew(canvas, small) {
 
         const M = mul(root, mul([1, 0, 0, 1, 0, q * 0.5 + breath * 2], around(0, NECK, -s.tilt)));
         gl.useProgram(face.p); gl.bindTexture(gl.TEXTURE_2D, heads[who]);
-        const pad = HEAD / 2; gl.uniform2f(face.u("view"), vw, vh); gl.uniform4f(face.u("box"), -pad, f.cz - pad, pad, f.cz + pad); gl.uniformMatrix3x2fv(face.u("m"), false, M);
+        const pad = (who ? HEAD : 6.7) / 2; gl.uniform2f(face.u("view"), vw, vh); gl.uniform4f(face.u("box"), -pad, f.cz - pad, pad, f.cz + pad); gl.uniformMatrix3x2fv(face.u("m"), false, M);
         for (const [n, v] of [["cz", f.cz], ["pz", f.pz], ["who", who], ["px", 0.75 / (U * dpr)]]) gl.uniform1f(face.u(n), v);
         gl.uniform2f(face.u("look"), s.yaw, s.pitch); gl.uniform2f(face.u("eye"), ...f.eye); gl.uniform2f(face.u("cheek"), ...f.cheek); gl.uniform2f(face.u("mouth"), ...f.mouth); gl.uniform2f(face.u("gaze"), s.yaw * 2.2, s.pitch * 3);
         gl.uniform1f(face.u("open"), s.look.open * (s.look.open > 0.4 ? lid : 1)); for (const n of ["joy", "curve", "gape", "brow", "blush"]) gl.uniform1f(face.u(n), s.look[n]);

@@ -87,7 +87,7 @@ export function Loupe({ src }) {
   useEffect(() => {
     const el = box.current, glass = el.querySelector(".glass-round"), big = glass.firstChild;
     let frame = 0, at = [0.24, 0.42], goal = at, own = 0, on = false;
-    const ZOOM = 3.4;
+    const ZOOM = 2.2;
     const draw = (now) => {
       const [w, h, g] = [el.clientWidth, el.clientHeight, glass.offsetWidth];
       if (now > own && !calm()) { const t = now / 1000; goal = [0.5 + 0.34 * Math.sin(t * 0.42 - 1), 0.52 + 0.13 * Math.sin(t * 0.67)]; }

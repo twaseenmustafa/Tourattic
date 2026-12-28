@@ -46,7 +46,7 @@ export function Crew({ who, asleep, dusk, hello, className = "" }) {
     const s = { el: box.current, rows, scene: { asleep, dusk }, hello, seen: 0 };
     stages.add(s);
     const watch = new IntersectionObserver(([e]) => { s.seen = e.intersectionRatio; if (s.seen) start().then(wake); }, { threshold: [0, 0.25, 0.5, 0.75, 1] });
-    let timer; const go = () => { timer = setTimeout(() => watch.observe(s.el), 250); };
+    let timer; const go = () => { timer = setTimeout(() => (window.requestIdleCallback || setTimeout)(() => stages.has(s) && watch.observe(s.el), { timeout: 1500 }), 250); };
     if (document.readyState === "complete") go(); else addEventListener("load", go, { once: true });
     return () => { clearTimeout(timer); removeEventListener("load", go); watch.disconnect(); stages.delete(s); if (canvas?.parentNode === s.el) canvas.remove(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

@@ -127,6 +127,7 @@ a { color: var(--primary); }
 .mid .crew { width: min(100%, 680px, 90svh); }
 .mid .crew.one { width: min(260px, 36svh); }
 .mid .words { display: flex; flex-direction: column; gap: 8px; max-width: 342px; }
+.mid .words p { text-wrap: balance; }
 .app .mid { min-height: 60dvh; }
 .low-part { width: 100%; max-width: 460px; margin: 0 auto; padding: 0 16px var(--bottom); display: flex; flex-direction: column; gap: 12px; }
 .top { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 16px; }

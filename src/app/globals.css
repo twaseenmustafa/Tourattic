@@ -456,6 +456,7 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 .ring .slab { font-size: 72px; font-weight: 300; line-height: 1; }
 .sent { display: grid; grid-template-columns: repeat(4, 80px); gap: 8px; }
 .sent > div { position: relative; height: 80px; border-radius: 8px; overflow: hidden; background: var(--fold); }
+.sent .ph { width: 100%; height: 100%; display: grid; place-items: center; color: var(--muted); }
 .sent img { width: 100%; height: 100%; object-fit: cover; }
 .sent i { position: absolute; right: 6px; bottom: 6px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); }
 .sent .ok i { background: var(--primary); color: #fff; }
@@ -463,12 +464,19 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 /* Photo viewer: the page gets dark while the photo grows out of its small picture */
 .viewer, .story { position: fixed; inset: 0; width: 100%; height: 100dvh; background: var(--night); color: var(--night-text); overflow: hidden; }
 .viewer::backdrop, .story::backdrop { background: none; animation: none; }
-.track { position: absolute; inset: 108px 0 274px; overflow: auto hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: contain; }
+.track { position: absolute; inset: 0; touch-action: pan-x; overflow: auto hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: contain; }
 .track > div { position: relative; height: 100%; }
-.slide { position: absolute; inset-block: 0; scroll-snap-align: center; scroll-snap-stop: always; display: grid; place-items: center; container-type: size; }
+.slide { position: absolute; inset-block: 0; padding: 108px 0 274px; scroll-snap-align: center; scroll-snap-stop: always; display: grid; place-items: center; container-type: size; }
 .shot { position: relative; width: min(100cqw, calc(100cqh * var(--r))); aspect-ratio: var(--r); background: center / cover no-repeat; }
 .shot :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.shot img { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; opacity: 0; }
+.shot img.in { opacity: 1; transition: opacity 140ms; }
 .now .shot { view-transition-name: photo; }
+.no-film { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; background: rgb(22 25 28 / 72%); }
+/* Closer: only the photo and Back */
+.viewer.zoomed .track { overflow: hidden; touch-action: none; cursor: grab; }
+.viewer :is(.film, .info-btn, .actions, .details) { transition: opacity 200ms; }
+.viewer.zoomed :is(.film, .info-btn, .actions, .details) { opacity: 0; pointer-events: none; }
 .viewer .back { position: absolute; left: 16px; top: max(16px, env(safe-area-inset-top)); z-index: 3; }
 .film { position: absolute; z-index: 2; inset: auto 0 200px; height: 76px; display: flex; align-items: center; overflow: auto hidden; scrollbar-width: none; view-transition-name: film; }
 .film > div { position: relative; flex: none; height: 56px; margin: 0 calc(50% - 26px); }
@@ -487,36 +495,33 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 .facts-card dd { font-weight: 600; display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; text-align: right; }
 .details { position: absolute; z-index: 2; left: 16px; right: 16px; bottom: calc(var(--bottom) + 168px); max-width: 460px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; view-transition-name: details; }
 .details h2 { font-size: 44px; }
-.viewer.open .track { inset: 0 0 46%; }
-.viewer.open .slide { place-items: start center; }
+.viewer.open .slide { padding: 0 0 46dvh; place-items: start center; }
 .viewer.open .film { visibility: hidden; }
 .viewer.open::before { content: ""; position: absolute; z-index: 1; inset: auto 0 0; height: 66%; background: linear-gradient(transparent, rgb(22 25 28 / 74%) 18%, var(--night) 34%); pointer-events: none; }
 @media (min-width: 700px) {
   .viewer .back { left: 24px; top: 24px; }
   .viewer .info-btn { left: auto; right: 24px; bottom: auto; top: 24px; }
-  .track { inset: 96px 0 220px; }
+  .slide { padding: 96px 0 220px; }
   .film { bottom: 126px; }
   .details { bottom: calc(var(--bottom) + 112px); }
 }
 @media (min-width: 900px) {
-  .track { inset: 20px 0 130px; }
+  .slide { padding: 20px 0 130px; }
   .viewer .back { left: 32px; top: 32px; }
   .viewer .info-btn { right: 32px; top: 32px; }
   .info-btn svg { transform: rotate(-90deg); }
   .info-btn[aria-expanded="true"] svg { transform: rotate(90deg); }
-  .viewer.open .slide { place-items: center; }
+  .viewer.open .slide { padding: 0 460px 0 0; place-items: center; }
   .film { inset: auto 0 24px; width: 560px; max-width: calc(100% - 848px); margin: 0 auto; }
   .actions { left: auto; right: 32px; width: 360px; bottom: 24px; }
   .details { left: auto; right: 32px; bottom: auto; top: 120px; width: 408px; }
-  .viewer.open .track { inset: 0 460px 0 0; }
   .viewer.open::before { inset: 0 0 0 auto; width: 620px; height: 100%; background: linear-gradient(90deg, transparent, var(--night) 30%); }
   .viewer.open .actions { width: 408px; }
 }
 /* A phone on its side: the photo takes the whole height, the buttons stand on the right */
 @media (max-height: 500px) and (orientation: landscape) {
-  .track, .viewer.open .track { inset: 0 112px 0 0; }
-  .viewer.open .track { right: 448px; }
-  .viewer.open .slide { place-items: center; }
+  .slide { padding: 0 112px 0 0; }
+  .viewer.open .slide { padding: 0 448px 0 0; place-items: center; }
   .film { display: none; }
   .viewer .back { left: 16px; top: 16px; }
   .viewer .info-btn { left: auto; right: 16px; top: 16px; bottom: auto; }

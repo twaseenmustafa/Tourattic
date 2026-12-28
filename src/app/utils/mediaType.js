@@ -1,0 +1,2 @@
+const TYPES = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", heic: "image/heic", heif: "image/heif", webp: "image/webp", gif: "image/gif", avif: "image/avif", dng: "image/x-adobe-dng", mp4: "video/mp4", mov: "video/quicktime", "3gp": "video/3gpp", mkv: "video/x-matroska", webm: "video/webm", m4v: "video/x-m4v" };
+export const mediaType = (f) => (/^(image|video)\//.test(f.type) ? f.type : TYPES[f.name.split(".").pop().toLowerCase()] || "");

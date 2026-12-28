@@ -5,10 +5,12 @@
 //   putChunk(url, blob, start, total, onBytes)  -> Promise<{status, range, body}>  (throws {network: true} on drops)
 //   queryStatus(url, total)                     -> Promise<{status, range, body}>
 // }
-// Compression runs one file at a time (CPU/memory bound); uploads run `concurrency` at a time (network bound).
+// Three lanes that never wait for each other: getting files ready (prepare limits itself), sending bytes
+// (`concurrency` at a time), and the short server calls before and after. A few files are always ready ahead of the network.
 
-export const CHUNK_SIZE = 8 * 1024 * 1024; // must stay a multiple of 256 KiB (Google's rule for non-final chunks)
-export const UPLOAD_CONCURRENCY = 3;
+import { mediaType } from "./mediaType.js";
+
+export const UPLOAD_CONCURRENCY = 6;
 
 // Google's 308 Range header: "bytes=0-N" means N+1 bytes are persisted. No header = nothing persisted yet.
 export const parseRange = (h) => {
@@ -25,74 +27,101 @@ export function createUploadQueue({
   onFinalize = async () => {},
   onChange = () => {},
   concurrency = UPLOAD_CONCURRENCY,
-  chunkSize = CHUNK_SIZE,
+  preparing = 1, // how many files prepare() may work on
+  chunkSize = Infinity, // a whole file in one request: Google keeps what arrived, so a dropped one still continues where it stopped
   maxRetries = 6, // for server errors; network drops retry forever (auto-resume)
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   isOnline = () => true,
   waitForOnline = () => Promise.resolve(),
 }) {
   const items = [];
-  let compressing = false;
-  let uploading = 0;
+  const ahead = concurrency * 4; // files past "ready": some send, the others open or close their place in Drive, which is only waiting
+  let working = 0;
+  let sending = 0;
   let idleWaiters = [];
+  const sendWaiters = [];
   let nextId = 1;
 
+  const finished = () => items.every((i) => i.status === "done" || i.status === "error");
   const emit = () => {
     onChange(items);
-    if (items.every((i) => i.status === "done" || i.status === "error")) {
+    if (finished()) {
       idleWaiters.forEach((r) => r());
       idleWaiters = [];
     }
   };
 
   function pump() {
-    const ready = items.filter((i) => i.status === "ready");
-    if (!compressing && ready.length < concurrency) {
-      const next = items.find((i) => i.status === "queued");
-      if (next) runPrepare(next);
+    for (const i of items) {
+      if (working >= ahead) break;
+      if (i.status === "ready") runUpload(i);
     }
-    while (uploading < concurrency) {
-      const next = items.find((i) => i.status === "ready");
-      if (!next) break;
-      runUpload(next);
+    // Only a few finished files wait in memory, so 900 photos never sit there together.
+    const now = items.filter((i) => i.status === "compressing");
+    let open = now.filter((i) => !i.video).length;
+    // One video at a time, next to the photos: a long one never holds them up. And never more than two finished ones in memory.
+    let film = now.length > open || items.filter((i) => i.video && i.blob).length > 1;
+    let room = concurrency - items.filter((i) => i.status === "ready").length;
+    for (const i of items) {
+      if (room <= 0 || (open >= preparing && film)) break;
+      if (i.status !== "queued" || (i.video ? film : open >= preparing)) continue;
+      i.video ? (film = true) : open++;
+      room--;
+      runPrepare(i);
     }
   }
 
   async function runPrepare(item) {
-    compressing = true;
     item.status = "compressing";
     emit();
     try {
-      const { blob, meta } = await prepare(item);
+      const { blob, meta } = await prepare(item, (part) => {
+        item.prepared = part;
+        onChange(items);
+      });
       item.blob = blob;
       item.meta = meta || {};
     } catch {
-      item.blob = item.file; // never block an upload on compression
+      item.blob = item.file; // never block an upload on converting
       item.meta = {};
     }
+    item.prepared = 1;
     item.uploadSize = item.blob.size;
     item.status = "ready";
-    compressing = false;
     emit();
     pump();
   }
 
   async function runUpload(item) {
-    uploading++;
+    working++;
     item.status = "uploading";
     emit();
     try {
       await upload(item);
     } finally {
-      uploading--;
+      working--;
       emit();
       pump();
+    }
+  }
+
+  // One of the few places on the network. Waiting files get theirs in order.
+  async function inSendLane(fn) {
+    if (sending >= concurrency) await new Promise((r) => sendWaiters.push(r));
+    else sending++;
+    try {
+      return await fn();
+    } finally {
+      const next = sendWaiters.shift();
+      next ? next() : sending--;
     }
   }
 
   async function upload(item) {
     let serverErrors = 0;
     let netErrors = 0;
+    let lostChecks = 0;
+    let refused = 0;
     let needsSync = false;
     const size = item.uploadSize;
 
@@ -102,6 +131,7 @@ export function createUploadQueue({
           await onFinalize(item, item.result);
           item.status = "done";
           item.sent = size;
+          item.blob = null; // 900 finished photos must not stay in memory
           return;
         }
         if (!item.url) {
@@ -109,7 +139,15 @@ export function createUploadQueue({
           item.sent = 0;
           needsSync = false;
         } else if (needsSync) {
-          const r = await transport.queryStatus(item.url, size);
+          const r = await transport.queryStatus(item.url, size).catch((err) => {
+            // Online, and still no answer about this file: some browsers cannot read Google's "308". Start it again.
+            if (isOnline() && ++lostChecks > 2) {
+              lostChecks = 0;
+              item.url = null;
+            }
+            throw err;
+          });
+          lostChecks = 0;
           needsSync = false;
           if (DONE(r.status)) {
             item.result = r.body;
@@ -126,10 +164,10 @@ export function createUploadQueue({
         do {
           const start = item.sent;
           const end = Math.min(start + chunkSize, size);
-          const r = await transport.putChunk(item.url, item.blob.slice(start, end), start, size, (loaded) => {
+          const r = await inSendLane(() => transport.putChunk(item.url, item.blob.slice(start, end), start, size, (loaded) => {
             item.progress = start + loaded;
             onChange(items);
-          });
+          }));
           if (DONE(r.status)) {
             item.result = r.body;
             break;
@@ -137,6 +175,11 @@ export function createUploadQueue({
           if (r.status === 404 || r.status === 410) {
             item.url = null;
             break;
+          }
+          // Bytes of the dropped request were still arriving when we asked, so we continued at the wrong place. Ask again; the third time start over.
+          if (r.status === 400) {
+            if (++refused > 2) item.url = null;
+            throw Object.assign(new Error("Upload failed (400)"), { status: 503 });
           }
           if (r.status !== 308) throw Object.assign(new Error(`Upload failed (${r.status})`), { status: r.status });
           item.sent = parseRange(r.range);
@@ -176,7 +219,7 @@ export function createUploadQueue({
   return {
     add(files) {
       for (const file of files) {
-        items.push({ id: nextId++, file, name: file.name, size: file.size, status: "queued", sent: 0, progress: 0 });
+        items.push({ id: nextId++, file, name: file.name, size: file.size, video: mediaType(file).startsWith("video/"), status: "queued", sent: 0, progress: 0, prepared: 0 });
       }
       emit();
       pump();
@@ -193,23 +236,29 @@ export function createUploadQueue({
       return items;
     },
     whenIdle() {
-      return items.every((i) => i.status === "done" || i.status === "error") ? Promise.resolve() : new Promise((r) => idleWaiters.push(r));
+      return finished() ? Promise.resolve() : new Promise((r) => idleWaiters.push(r));
     },
   };
 }
 
-// Totals for the progress ring and the "saved X of your data" line.
+// How far one file is, 0 to 1: a third for getting it ready, the rest for sending. It is 1 only when it is safe in Drive.
+const PREPARE = 0.3;
+function part(i) {
+  if (i.status === "done") return 1;
+  const sent = i.uploadSize ? Math.min(1, (i.progress || 0) / i.uploadSize) : 0;
+  return (i.best = Math.max(i.best || 0, PREPARE * (i.prepared || 0) + (0.98 - PREPARE) * sent)); // a dropped connection never moves the ring back
+}
+
+// Everything the sending page shows comes from here, so the ring, the number in it and "still to go" always agree.
 export function queueStats(items) {
-  let total = 0, sent = 0, original = 0, saved = 0, done = 0, failed = 0, paused = 0;
+  let parts = 0, saved = 0, done = 0, failed = 0, paused = 0, photosLeft = 0, videosLeft = 0;
   for (const i of items) {
-    const size = i.uploadSize ?? i.size;
-    total += size;
-    sent += i.status === "done" ? size : Math.min(i.progress || 0, size);
-    original += i.size;
+    parts += part(i);
     if (i.uploadSize != null) saved += i.size - i.uploadSize;
     if (i.status === "done") done++;
+    else i.video ? videosLeft++ : photosLeft++;
     if (i.status === "error") failed++;
     if (i.status === "paused") paused++;
   }
-  return { total, sent, original, saved, done, failed, paused, count: items.length, fraction: total ? sent / total : 0 };
+  return { saved, done, failed, paused, photosLeft, videosLeft, count: items.length, fraction: items.length ? parts / items.length : 0 };
 }

@@ -89,8 +89,11 @@ export function Layer({ kind = "sheet", label, onClose, children, ...rest }) {
   // Layout effect: it must be open before the page measures it or a photo glides into it.
   useLayoutEffect(() => {
     const d = ref.current;
+    const keys = Boolean(document.querySelector(":focus-visible")); // Safari would draw the focus ring also after a tap
     d.showModal();
-    d.querySelector("[data-focus]")?.focus();
+    const first = d.querySelector("[data-focus]") || document.activeElement;
+    first.blur();
+    first.focus({ focusVisible: keys });
     return () => d.close();
   }, []);
   // Esc or a tap outside: the layer slides back down, then closes.
@@ -137,6 +140,9 @@ export function useLayer() {
 // Glides from the page as it is now to the page after `update`. `from` grows into (or `to()` is where it shrinks to) the big photo.
 export function glide(update, { from, to } = {}) {
   if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return update();
+  // Safari crashes when a page may scroll again in the middle of a transition. So the lock of an open layer stays until it is over.
+  const page = document.documentElement;
+  if (getComputedStyle(page).overflowY === "hidden") page.style.overflowY = "hidden";
   if (from) from.style.viewTransitionName = "photo";
   let target;
   const t = document.startViewTransition(() => {
@@ -145,7 +151,10 @@ export function glide(update, { from, to } = {}) {
     target = to?.();
     if (target) target.style.viewTransitionName = "photo";
   });
-  t.finished.finally(() => target && (target.style.viewTransitionName = ""));
+  t.finished.finally(() => {
+    page.style.overflowY = "";
+    if (target) target.style.viewTransitionName = "";
+  });
 }
 
 // "Are you sure?" The safe choice is the blue button.

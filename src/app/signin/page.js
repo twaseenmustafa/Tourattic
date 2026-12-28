@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { AlertCircle } from "lucide-react";
 import { Brand, GoogleG } from "../ui";
 import { currentOwnerId } from "../lib/server/session";
+import { InAppNote } from "./note";
 
 export const metadata = { title: "Log in · Tourattic" };
 
@@ -20,6 +21,7 @@ export default async function SignIn({ searchParams }) {
       <img src="/art/together.svg" width="960" height="420" alt="" />
       <div className="ways">
         {error && <p className="error" role="alert"><AlertCircle size={20} aria-hidden="true" />{Object.hasOwn(ERRORS, error) ? ERRORS[error] : "Google sign-in did not finish. Please try again."}</p>}
+        <InAppNote />
         <a className="btn wide" href="/api/auth/google/start"><GoogleG />Continue with Google</a>
         <p>Photos stay in your own Google Drive.</p>
         <a className="btn q low" href="/privacy" style={{ alignSelf: "center" }}>Privacy</a>

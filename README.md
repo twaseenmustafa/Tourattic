@@ -47,10 +47,11 @@ Tourattic is one link for the whole trip. Friends open it, join, and add their p
 | | |
 |---|---|
 | **Your Drive, your photos** | Files go into a private folder in the trip maker's Google Drive. Leave Tourattic, and the photos are still there. |
-| **Smaller, still full size** | The phone makes JPEGs smaller before sending, and keeps every pixel, the date and the colours. If it would not help, the original goes. |
+| **Small files, sharp photos** | The phone makes every photo a sharp JPEG (2560 pixels wide) and every video an MP4 that plays anywhere, before sending. The date, the camera and the place stay. |
+| **900 photos at once** | Many photos are made ready and sent side by side, and the counter always tells how many are left. |
 | **Made for bad internet** | Lost the signal on a mountain road? Uploads stop, wait, and go on from the same place. |
 | **Albums that sort themselves** | Photos sit under the day they were taken. Tap a friend's circle to see only their photos. |
-| **Everything in one ZIP** | Save all, one day, or the photos you picked, in full quality. |
+| **Back to the gallery** | On a phone, photos and videos are saved to the gallery. On a computer, everything comes in one ZIP. |
 | **The maker decides** | Close adding, set a code, end the link, make a new link, or remove a photo. |
 | **Phone, tablet, computer** | Built for the phone first, with its own layout on every screen. |
 
@@ -72,7 +73,7 @@ sequenceDiagram
     T->>G: Open one upload address
     G-->>T: Address
     T-->>F: Address (never a Google token)
-    F->>G: The photo, in pieces
+    F->>G: The photo
     F->>T: Done
     T->>G: Is it really in this trip's folder?
     T-->>F: It is in the album
@@ -83,7 +84,8 @@ sequenceDiagram
 | Website and server | [Next.js 16](https://nextjs.org) and React 19, plain JavaScript |
 | Photos | Google Drive API v3, with the small `drive.file` permission only |
 | Names, trips and limits | A Postgres database, reached from the server only |
-| Smaller photos | [MozJPEG in WebAssembly](https://github.com/jamsinclair/jSquash), in a Web Worker |
+| Photos made ready | The browser itself, in Web Workers. [libheif](https://github.com/catdad-experiments/libheif-js) (LGPL) opens iPhone photos where the browser cannot |
+| Videos made ready | [Mediabunny](https://mediabunny.dev) (MPL), with the video chip of the phone |
 | ZIP files | [client-zip](https://github.com/Touffy/client-zip) in a service worker, so a big trip does not fill the memory |
 
 <details>
@@ -98,12 +100,12 @@ src/app
 ├─ make.js  ticket.js   Making a trip, and its ticket
 ├─ api/                 Server addresses
 ├─ lib/server/          Database, Google, sessions, limits (server only)
-├─ hooks/  utils/       Upload queue, compressor, ZIP
-└─ workers/             The compressor's worker
+├─ hooks/  utils/       Upload queue, photo converter, ZIP
+└─ workers/             The photo and video workers
 public/                 Drawings, example photos, ZIP service worker
 database/               Database tables, run in order
 scripts/                Setup and check
-tests/                  Tests for uploads, compression and trip logic
+tests/                  Tests for uploads, photo details and trip logic
 ```
 
 </details>

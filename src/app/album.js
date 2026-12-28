@@ -3,11 +3,16 @@
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { captions, measureImage, pickHighlights } from "./utils/highlights";
 import { flushSync } from "react-dom";
-import { ArrowRight, Check, ChevronLeft, ChevronRight, ChevronUp, Pause, Download, Image as ImageIcon, Link2, Minus, Play, Plus, Trash2, X } from "lucide-react";
+import { ArrowRight, Check, ChevronLeft, ChevronRight, ChevronUp, Pause, Download, Image as ImageIcon, Link2, Minus, Play, Plus, Share2, Trash2, X } from "lucide-react";
+import { useZoom } from "./zoom";
+import { isApplePhone, savesByShare } from "./utils/device";
+import { download, getFile, shareFiles } from "./utils/saveFile";
 import { Ask, Layer, Person, api, colourOf, firstLetter, formatBytes, glide, longDay, photoCount, shortDay, useLayer, useToast, weekday } from "./ui";
 
 const isVideo = (m) => m.mime.startsWith("video/");
 const shape = (m) => (m.width && m.height ? m.width / m.height : 1);
+// Can this browser show the file itself? Only Apple's can open HEIC, and nobody's opens a raw photo.
+const opens = (m) => /^image\/(jpeg|png|webp|gif|avif)$/.test(m.mime) || (/^image\/hei[cf]$/.test(m.mime) && isApplePhone());
 const url = (m, v) => `/api/t/${m.code}/media/${m.id}${v ? `?v=${v}` : ""}`;
 
 /* ---------- small photos ---------- */
@@ -58,7 +63,14 @@ export function usePhotoSize() {
 // memo: an album can hold thousands of photos, and a tap changes only one of them.
 // onTap opens the photo or picks it: the page knows which. So starting to pick does not touch every photo.
 const Tile = memo(function Tile({ m, lead, size, who, picked, onTap, onHold }) {
+  // No small picture yet: a new video, or a photo no browser opens. Google makes one within a minute, so look again a few times.
   const [broken, setBroken] = useState(false);
+  const looks = useRef(0);
+  useEffect(() => {
+    if (!broken || ++looks.current > 4) return;
+    const t = setTimeout(() => setBroken(false), 12_000);
+    return () => clearTimeout(t);
+  }, [broken]);
   const timer = useRef(null);
   const held = useRef(false);
   const r = shape(m);
@@ -149,15 +161,23 @@ export function usePhotoLayer() {
   return { layer, open, close, openPhoto, seen };
 }
 
+// The photo exactly as it is kept, not a smaller copy. Until it has arrived, the picture from the album stands in its place.
 function Shot({ m, now }) {
-  const [step, setStep] = useState(0); // 0: Google's big preview, 1: the file itself, 2: cannot be shown
-  const r = shape(m);
+  const [copy, setCopy] = useState(() => !opens(m)); // Google's picture of it, for a file this browser cannot open
+  const [ready, setReady] = useState(false);
+  const [small] = useState(() => document.querySelector(`.tile[data-id="${m.id}"] img`)?.currentSrc || url(m, "thumb"));
+  const show = (e) => { const img = e.currentTarget; img.decode().catch(() => {}).then(() => setReady(true)); };
   return (
-    <div className="shot" style={{ "--r": r, backgroundImage: `url("${url(m, "thumb")}")` }}>
-      {isVideo(m) ? now && <video src={url(m)} poster={url(m, "big")} controls playsInline preload="metadata" />
-        : step < 2 && <img src={url(m, step || m.mime === "image/gif" ? "" : "big")} alt={`Photo from ${longDay(m.takenAt)}`} draggable={false} onError={() => setStep(step + 1)} />}
+    <div className="shot" style={{ "--r": shape(m), backgroundImage: `url("${small}")` }}>
+      {isVideo(m) ? now && <Film m={m} />
+        : <img key={copy} className={ready ? "in" : ""} src={url(m, copy ? "big" : "")} alt={`Photo from ${longDay(m.takenAt)}`} draggable={false} onLoad={show} onError={() => setCopy(true)} />}
     </div>
   );
+}
+function Film({ m }) {
+  const [bad, setBad] = useState(false);
+  if (bad) return <p className="no-film">This phone cannot play this video here. Save it to watch it.</p>;
+  return <video src={url(m)} poster={url(m, "big")} controls playsInline preload="metadata" onError={() => setBad(true)} />;
 }
 
 // about(m) → { day, who, i, trip, can }: the words in the details card, and if this person may delete or share it.
@@ -165,9 +185,14 @@ export function Viewer({ list, start, seen, about, onClose, onGone }) {
   const [at, setAt] = useState(() => Math.max(0, list.findIndex((m) => m.id === start)));
   const [details, setDetails] = useState(false);
   const [asking, setAsking] = useState(null);
+  const [zoomed, setZoomed] = useState(false);
+  const [getting, setGetting] = useState(null); // "save" or "share" while the file is on its way
+  const held = useRef(null); // a file that came too late for the first tap: { id, file }
+  const [byShare, canShare] = useMemo(() => [savesByShare(), Boolean(navigator.canShare?.({ files: [new File([""], "a.jpg", { type: "image/jpeg" })] }))], []);
   const [toast, say] = useToast();
   const track = useRef(null);
   const film = useRef(null);
+  const still = useRef(null);
   const pulling = useRef(false); // the person is moving the small photos with a finger
   const i = Math.min(at, list.length - 1);
   const m = list[i];
@@ -182,7 +207,9 @@ export function Viewer({ list, start, seen, about, onClose, onGone }) {
     if (!pulling.current) film.current.scrollTo({ left: i * STEP, behavior: seen.current ? "smooth" : "instant" });
     seen.current = m.id;
   }, [i, m.id]);
-  useEffect(() => () => { seen.current = null; }, []);
+  useEffect(() => () => { seen.current = null; clearTimeout(still.current); }, []);
+
+  useZoom(track, () => track.current.querySelector(isVideo(m) ? "none" : ".now .shot"), m.id, { onZoom: setZoomed, onPullDown: onClose });
 
   const onSwipe = () => {
     const n = Math.round(track.current.scrollLeft / track.current.clientWidth);
@@ -191,6 +218,9 @@ export function Viewer({ list, start, seen, about, onClose, onGone }) {
   const onPull = () => {
     const n = Math.round(film.current.scrollLeft / STEP);
     if (pulling.current && n !== i && list[n]) { setAt(n); jump(n); }
+    // Older iPhones do not say when scrolling ends: no move for a moment is the end too.
+    clearTimeout(still.current);
+    still.current = setTimeout(letGo, 400);
   };
   const pull = () => (pulling.current = true);
   const letGo = () => {
@@ -205,6 +235,21 @@ export function Viewer({ list, start, seen, about, onClose, onGone }) {
     jump(n, "smooth");
   };
 
+  async function send(how) {
+    if (how === "save" && !byShare) return download(m);
+    try {
+      setGetting(how);
+      if (held.current?.id !== m.id) held.current = { id: m.id, file: await getFile(m) };
+      const r = await shareFiles([held.current.file]);
+      if (r === "again") return say(`The ${word} is ready. Tap ${how === "save" ? "Save" : "Share"} once more.`);
+      if (r === "no") download(m);
+      held.current = null;
+    } catch {
+      say("It did not arrive. Check the internet and try again.");
+    } finally {
+      setGetting(null);
+    }
+  }
   async function publicLink() {
     const { url: link } = await api(url(m), { method: "POST" });
     setAsking(null);
@@ -228,7 +273,7 @@ export function Viewer({ list, start, seen, about, onClose, onGone }) {
   const when = `${hour % 12 || 12}:${String(taken.getUTCMinutes()).padStart(2, "0")} ${hour < 4 ? "at night" : hour < 12 ? "in the morning" : hour < 17 ? "in the afternoon" : hour < 20 ? "in the evening" : "at night"}`;
   const word = isVideo(m) ? "video" : "photo";
   return (
-    <Layer kind={`viewer ${details ? "open" : ""}`} label={`Photo ${i + 1} of ${list.length}`} onClose={onClose} onKeyDown={onKey}>
+    <Layer kind={`viewer ${details ? "open" : ""} ${zoomed ? "zoomed" : ""}`} label={`Photo ${i + 1} of ${list.length}`} onClose={onClose} onKeyDown={onKey}>
       <button className="btn n low back" data-focus onClick={onClose}><ChevronLeft size={22} aria-hidden="true" />Back</button>
       <div className="track" ref={track} onScroll={onSwipe} onPointerDown={letGo}>
         <div style={{ width: `${list.length * 100}%` }}>
@@ -253,8 +298,9 @@ export function Viewer({ list, start, seen, about, onClose, onGone }) {
       )}
       <button className="btn n low info-btn" aria-expanded={details} onClick={() => glide(() => setDetails(!details))}><ChevronUp size={22} aria-hidden="true" />Details</button>
       <div className="actions">
-        <a href={`${url(m)}?dl=1`} download><Download size={26} aria-hidden="true" />Save</a>
-        {a.can && <button onClick={() => setAsking("link")}><Link2 size={26} aria-hidden="true" />Public link</button>}
+        <button disabled={getting} onClick={() => send("save")}><Download size={26} aria-hidden="true" />{getting === "save" ? "Getting…" : "Save"}</button>
+        {canShare && <button disabled={getting} onClick={() => send("share")}><Share2 size={26} aria-hidden="true" />{getting === "share" ? "Getting…" : "Share"}</button>}
+        {a.can && <button aria-label="Public link" onClick={() => setAsking("link")}><Link2 size={26} aria-hidden="true" />Link</button>}
         {a.can && <button onClick={() => setAsking("delete")}><Trash2 size={26} aria-hidden="true" />Delete</button>}
       </div>
       {asking === "link" && <Ask title="Make a public link?" text={`Anyone with the link can see this ${word}, without joining the trip.`} yes="Make a public link" no="Cancel" onYes={publicLink} onClose={() => setAsking(null)} />}

@@ -13,7 +13,6 @@ export const POST = route(async (req, { params }) => {
   const { memberId } = await viewer(trip);
   if (!memberId) throw new HttpError(401, "Join the trip first.");
   if (!trip.uploads_open || tripExpired(trip)) throw new HttpError(403, "Uploads are closed for this trip.");
-  await rateLimit(`up:${memberId}`, 3000, 3600);
 
   const origin = allowedOrigin(req.headers.get("origin"));
   if (!origin) throw new HttpError(403, "This address is not allowed to upload. Add it to ALLOWED_ORIGINS in .env.local.");
@@ -23,8 +22,9 @@ export const POST = route(async (req, { params }) => {
   if (!Number.isSafeInteger(size) || size < 0 || size > MAX_UPLOAD_BYTES) throw new HttpError(400, "File is too big (max 10 GB).");
   if (!MEDIA_TYPE.test(b.mimeType || "")) throw new HttpError(415, "Only photos and videos can be uploaded.");
 
+  // Side by side, as 900 photos ask 900 times: over the limit, the opened place in Drive is never told to anyone.
   // Google binds the session to this Origin, so the browser's chunk PUTs pass CORS.
-  const res = await driveFetch(trip.owner_id, "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,size", {
+  const [res] = await Promise.all([driveFetch(trip.owner_id, "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,size", {
     method: "POST",
     headers: {
       "Content-Type": "application/json; charset=UTF-8",
@@ -33,7 +33,7 @@ export const POST = route(async (req, { params }) => {
       Origin: origin,
     },
     body: JSON.stringify({ name: cleanFileName(b.name), parents: [trip.drive_folder_id], appProperties: { tvTrip: trip.id, tvMember: memberId } }),
-  });
+  }), rateLimit(`up:${memberId}`, 3000, 3600)]);
   const url = res.headers.get("location");
   if (!url) throw new Error("Google did not return an upload URL");
   return json({ url });

@@ -10,6 +10,10 @@ export function mediaRow(file, trip, client = {}) {
   const original = Number(client.originalBytes);
   const meta = file.imageMediaMetadata || file.videoMediaMetadata || {};
   const turned = meta.rotation % 2 === 1; // Drive gives the size before turning the photo upright
+  // Drive needs a moment to measure a new file, and does not say when a video is turned. The phone has measured it already,
+  // and a wrong size only changes the shape of a tile.
+  const side = (n) => (Number.isSafeInteger(n) && n > 0 && n < 65_536 ? n : null);
+  const [w, h] = file.videoMediaMetadata && side(client.width) && side(client.height) ? [client.width, client.height] : [turned ? meta.height : meta.width, turned ? meta.width : meta.height];
   const taken = validNaiveTime(client.exifTime) || exifToNaive(file.imageMediaMetadata?.time) || validNaiveTime(client.localTime);
   return {
     trip_id: trip.id,
@@ -20,8 +24,8 @@ export function mediaRow(file, trip, client = {}) {
     taken_at: taken ? `${taken}Z` : file.createdTime || new Date().toISOString(),
     original_bytes: Number.isSafeInteger(original) && original >= stored && original <= MAX_UPLOAD_BYTES ? original : stored,
     stored_bytes: stored,
-    width: (turned ? meta.height : meta.width) || null,
-    height: (turned ? meta.width : meta.height) || null,
+    width: w || side(client.width),
+    height: h || side(client.height),
   };
 }
 

@@ -24,24 +24,8 @@ export function localNaive(ms) {
   return validNaiveTime(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`);
 }
 
-// DateTimeOriginal (0x9003, else DateTime 0x0132) from the start of a JPEG. Needs only the first ~128 KB.
-export function exifDate(bytes) {
-  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (b[0] !== 0xff || b[1] !== 0xd8) return null;
-  let p = 2;
-  while (p + 4 <= b.length && b[p] === 0xff) {
-    const marker = b[p + 1];
-    const len = (b[p + 2] << 8) | b[p + 3];
-    if (marker === 0xda || marker === 0xd9) return null;
-    if (marker === 0xe1 && b[p + 4] === 0x45 && b[p + 5] === 0x78 && b[p + 6] === 0x69 && b[p + 7] === 0x66) {
-      return tiffDate(b.subarray(p + 10, p + 2 + len));
-    }
-    p += 2 + len;
-  }
-  return null;
-}
-
-function tiffDate(t) {
+// DateTimeOriginal (0x9003, else DateTime 0x0132) from a photo's EXIF block, which starts with a TIFF header.
+export function tiffDate(t) {
   if (t.length < 8) return null;
   const le = t[0] === 0x49;
   const u16 = (o) => (o + 2 <= t.length ? (le ? t[o] | (t[o + 1] << 8) : (t[o] << 8) | t[o + 1]) : 0);

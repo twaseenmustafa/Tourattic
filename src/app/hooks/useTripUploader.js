@@ -2,11 +2,9 @@
 import { useEffect, useRef, useState } from "react";
 import { createUploadQueue, queueStats } from "../utils/uploadQueue";
 import { putChunk, queryStatus, waitForOnline, isOnline } from "../utils/driveTransport";
-import { compressFile } from "../utils/compressClient";
-import { exifDate, localNaive, videoDate } from "../utils/tripLogic";
-
-const TYPES = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", heic: "image/heic", heif: "image/heif", webp: "image/webp", gif: "image/gif", dng: "image/x-adobe-dng", mp4: "video/mp4", mov: "video/quicktime", "3gp": "video/3gpp", mkv: "video/x-matroska", webm: "video/webm", m4v: "video/x-m4v" };
-export const mediaType = (f) => (/^(image|video)\//.test(f.type) ? f.type : TYPES[f.name.split(".").pop().toLowerCase()] || "");
+import { convertFile, photoLanes } from "../utils/convertClient";
+import { mediaType } from "../utils/mediaType";
+import { localNaive } from "../utils/tripLogic";
 
 // fetch() that turns dropped connections into {network:true} and HTTP errors into {status}, as the queue expects.
 async function api(url, body) {
@@ -21,35 +19,40 @@ async function api(url, body) {
   return data;
 }
 
-// Uploads for one trip: compress on the phone, upload straight to the owner's Drive, record on the server.
+// Uploads for one trip: make smaller on the phone, upload straight to the owner's Drive, record on the server.
 // cover: the photo also becomes the ticket picture (only the trip owner can do that).
 export function useTripUploader(code, { cover = false } = {}) {
   const [items, setItems] = useState([]);
   const queue = useRef(null);
 
   if (!queue.current && typeof window !== "undefined") {
+    let timer, late;
     queue.current = createUploadQueue({
+      preparing: photoLanes(),
       transport: {
-        createSession: async (item) => (await api(`/api/t/${code}/uploads`, { name: item.file.name, mimeType: mediaType(item.file), size: item.blob.size })).url,
-        // Drive can also get full in the middle of a photo: say the same words as the server does.
+        createSession: async (item) => (await api(`/api/t/${code}/uploads`, { name: item.blob.name || item.file.name, mimeType: mediaType(item.blob) || mediaType(item.file), size: item.blob.size })).url,
         putChunk: async (...chunk) => {
           const r = await putChunk(...chunk);
-          if (r.status === 403 && r.body?.error?.errors?.[0]?.reason === "storageQuotaExceeded") throw Object.assign(new Error("The trip owner's Google Drive is full."), { status: 403 });
+          const reason = r.status === 403 && r.body?.error?.errors?.[0]?.reason;
+          // Drive can also get full in the middle of a photo: say the same words as the server does.
+          if (reason === "storageQuotaExceeded") throw Object.assign(new Error("The trip owner's Google Drive is full."), { status: 403 });
+          if (/rateLimitExceeded/i.test(reason)) throw Object.assign(new Error("Google Drive is busy. Please try again in a minute."), { status: 429 });
           return r;
         },
         queryStatus,
       },
-      prepare: async (item) => {
-        const head = await item.file.slice(0, 256 * 1024).arrayBuffer().catch(() => null);
-        const f = item.file;
-        const read = (at, len) => f.slice(at, at + len).arrayBuffer();
-        const exifTime = (head && exifDate(head)) || (mediaType(f).startsWith("video/") ? await videoDate(read, f.size).catch(() => null) : null);
-        const { blob, meta } = await compressFile(item.file);
-        return { blob, meta: { ...meta, exifTime } };
+      prepare: async (item, onProgress) => {
+        const { blob, ...meta } = await convertFile(item.file, onProgress);
+        return { blob, meta };
       },
       onFinalize: (item, result) =>
-        api(`/api/t/${code}/media`, { fileId: result?.id, originalBytes: item.file.size, exifTime: item.meta.exifTime, localTime: localNaive(item.file.lastModified), ...(cover && { cover }) }),
-      onChange: (list) => setItems(list.map((i) => ({ ...i }))),
+        api(`/api/t/${code}/media`, { fileId: result?.id, originalBytes: item.file.size, exifTime: item.meta.exifTime, localTime: localNaive(item.file.lastModified), width: item.meta.width, height: item.meta.height, ...(cover && { cover }) }),
+      // Many files send at once and each tells its progress many times a second: the page follows 8 times a second.
+      onChange: function show(list) {
+        if (timer) return (late = true);
+        setItems(list.map((i) => ({ ...i })));
+        timer = setTimeout(() => { timer = null; if (late) { late = false; show(list); } }, 120);
+      },
       waitForOnline,
       isOnline,
     });

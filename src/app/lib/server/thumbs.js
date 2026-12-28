@@ -21,11 +21,11 @@ async function listThumbs(trip) {
   return links;
 }
 
-// One listing in flight per folder, shared by every tile. A file with no preview yet triggers a relist at most once a minute.
+// One listing in flight per folder, shared by every tile. A file with no preview yet triggers a relist at most every 10 seconds: people look at the album right after sending.
 async function thumbnailLink(trip, fileId) {
   const entry = thumbs.get(trip.drive_folder_id);
   const age = entry ? Date.now() - entry.at : Infinity;
-  if (age > 50 * 60_000 || (age > 60_000 && !(await entry.links.catch(() => new Map())).has(fileId))) {
+  if (age > 50 * 60_000 || (age > 10_000 && !(await entry.links.catch(() => new Map())).has(fileId))) {
     for (const [id, old] of thumbs) if (Date.now() - old.at > 50 * 60_000) thumbs.delete(id);
     const links = listThumbs(trip);
     thumbs.set(trip.drive_folder_id, { at: Date.now(), links });

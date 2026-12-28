@@ -6,7 +6,7 @@ import { HttpError, json, mediaByCode, rateLimit, route, viewer } from "@/app/li
 export const dynamic = "force-dynamic";
 
 // Previews made by Google. They also work for photos a browser cannot show, like HEIC.
-const SIZES = { thumb: 400, mid: 900, big: 1600 };
+const SIZES = { thumb: 400, mid: 900, big: 2560 };
 
 const PASS = ["content-type", "content-length", "content-range", "accept-ranges", "last-modified", "etag"];
 
@@ -17,7 +17,11 @@ export const GET = route(async (req, { params }) => {
   const url = new URL(req.url);
 
   const size = SIZES[url.searchParams.get("v")];
-  if (size) return sendThumb(trip, m.drive_file_id, size, req.signal);
+  if (size) {
+    const small = await sendThumb(trip, m.drive_file_id, size, req.signal);
+    // Google needs a moment to make small pictures of a new photo. Until then the photo itself stands there.
+    if (small.status !== 404 || !/^image\/(jpeg|png|webp)$/.test(m.mime_type)) return small;
+  }
 
   const range = req.headers.get("range");
   const r = await driveFetch(trip.owner_id, `https://www.googleapis.com/drive/v3/files/${m.drive_file_id}?alt=media`, {
@@ -30,7 +34,7 @@ export const GET = route(async (req, { params }) => {
   if (url.searchParams.get("dl") === "1" && !range) {
     await logActivity("downloaded", { trip_id: trip.id, member_id: who.memberId, detail: { media_id: params.id } });
   }
-  const headers = new Headers({ ...SAFE, "Cache-Control": "private, max-age=3600" });
+  const headers = new Headers({ ...SAFE, "Cache-Control": size ? "private, max-age=60" : "private, max-age=604800, immutable" });
   for (const h of PASS) if (r.headers.get(h)) headers.set(h, r.headers.get(h));
   if (url.searchParams.get("dl") === "1") headers.set("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(m.name)}`);
   return new Response(r.body, { status: r.status, headers });

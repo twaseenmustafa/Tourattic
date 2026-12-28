@@ -1,7 +1,7 @@
 "use client";
 // One trip link, for everyone: the invitation first, then the album. The maker of the trip also gets Share and Options.
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ArrowRight, Calendar, Check, ChevronLeft, ChevronRight, CircleCheck, Clock, Download, FolderArchive, Lock, Plus, RotateCcw, Settings, Share2, Smartphone, X } from "lucide-react";
+import { AlertCircle, ArrowRight, Calendar, Check, ChevronLeft, ChevronRight, CircleCheck, Clock, Download, FolderArchive, Image as ImageIcon, Lock, Play, Plus, RotateCcw, Settings, Share2, Smartphone, X } from "lucide-react";
 import { Brand, Empty, GoogleG, Layer, Person, api, formatBytes, longDay, photoCount, useToast, weekday } from "../../ui";
 import { DayCards, DayPart, Friends, Story, Viewer, keepPlace, usePhotoLayer, usePhotoSize } from "../../album";
 import { Picture, ShareTrip } from "../../ticket";
@@ -9,7 +9,9 @@ import { Menu } from "../../menu";
 import { TripOptions } from "../../options";
 import { useTripUploader } from "../../hooks/useTripUploader";
 import { albumDays, dateRange } from "../../utils/tripLogic";
-import { isMobile, planZip, startZip } from "../../utils/zipDownload";
+import { planZip, startZip } from "../../utils/zipDownload";
+import { isApplePhone, isInApp, isMobile, savesByShare } from "../../utils/device";
+import { download, getFile, shareFiles } from "../../utils/saveFile";
 
 const first = (name) => (name || "Your friend").split(" ")[0];
 const FRIEND_ERRORS = { access_denied: "Google sign-in was stopped. You can try again, or join with only a name." };
@@ -65,6 +67,8 @@ function Invitation({ code, trip, error: authError, onJoined }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(authError);
   const [pinError, setPinError] = useState(null);
+  const [inApp, setInApp] = useState(false);
+  useEffect(() => setInApp(isInApp()), []);
   useEffect(() => setName(localStorage.getItem("tv-name") || ""), []);
   useEffect(() => setError(authError), [authError]);
   const join = (body) => api(`/api/t/${code}/join`, { method: "POST", body });
@@ -113,12 +117,13 @@ function Invitation({ code, trip, error: authError, onJoined }) {
           <div className="field"><label htmlFor="name">Your name</label><input id="name" autoFocus value={name} maxLength={40} autoComplete="given-name" enterKeyHint="go" onChange={(e) => setName(e.target.value)} /></div>
           {problem}
           <button className="btn wide" disabled={busy || !name.trim()}><ArrowRight size={22} aria-hidden="true" />{busy ? "Joining…" : "Join trip"}</button>
-          {trip.google && <button type="button" className="btn q wide" onClick={() => setByName(false)}>Use Google instead</button>}
+          {trip.google && !inApp && <button type="button" className="btn q wide" onClick={() => setByName(false)}>Use Google instead</button>}
         </div>
       </form>
     );
   }
   const days = dateRange(trip.startsOn, trip.endsOn);
+  const google = trip.google && !inApp;
   const ready = !busy && (!trip.needsPin || /^\d{4,8}$/.test(pin));
   return (
     <main className={`invite ${trip.needsPin ? "coded" : ""}`}>
@@ -139,8 +144,8 @@ function Invitation({ code, trip, error: authError, onJoined }) {
           )}
           <p className="small">Join to get the photos and add yours</p>
           {problem}
-          {trip.google && <button className="btn wide" disabled={!ready} onClick={() => go("google")}><GoogleG />Continue with Google</button>}
-          <button className={`btn wide ${trip.google ? "q" : ""}`} disabled={!ready} onClick={() => go("name")}>Join with only a name</button>
+          {google && <button className="btn wide" disabled={!ready} onClick={() => go("google")}><GoogleG />Continue with Google</button>}
+          <button className={`btn wide ${google ? "q" : ""}`} disabled={!ready} onClick={() => go("name")}>Join with only a name</button>
         </div>
       </div>
     </main>
@@ -164,8 +169,9 @@ function Album({ code, trip, reload }) {
 
   const load = useCallback(() => api(`/api/t/${code}/media`).then((d) => { setData({ ...d, media: d.media.map((m) => ({ ...m, code })) }); setError(null); }, (err) => setError(err.message)), [code]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { if (trip.isOwner) api("/api/trips").then((d) => setOwn(d.trips.find((t) => t.code === code)), () => {}); }, [trip.isOwner, code]);
-  useEffect(() => { if (up.stats.count && !up.busy) load(); }, [up.busy]); // everything is sent: show it
+  const loadOwn = useCallback(() => { if (trip.isOwner) api("/api/trips").then((d) => setOwn(d.trips.find((t) => t.code === code)), () => {}); }, [trip.isOwner, code]);
+  useEffect(() => { loadOwn(); }, [loadOwn]);
+  useEffect(() => { if (up.stats.count && !up.busy) { load(); loadOwn(); } }, [up.busy]); // everything is sent: show it
 
   const media = data?.media || [];
   const people = useMemo(() => (data?.members || []).filter((m) => media.some((x) => x.memberId === m.id)), [data]);
@@ -205,7 +211,8 @@ function Album({ code, trip, reload }) {
     setSending(true);
     scrollTo(0, 0);
   };
-  const Files = <input ref={files} type="file" multiple accept="image/*,video/*,.heic,.heif,.dng" hidden onChange={add} />;
+  // Safari turns every photo into HEIC when the list names HEIC, and other browsers hide HEIC when it does not.
+  const Files = <input ref={files} type="file" multiple accept={`image/*,video/*${isApplePhone() || /^((?!Chrom).)*Safari/.test(navigator.userAgent) ? "" : ",.heic,.heif,.dng"}`} hidden onChange={add} />;
   const addPhotos = () => files.current.click();
   const maker = first(trip.isOwner ? null : trip.ownerName);
 
@@ -291,15 +298,12 @@ const Closed = ({ trip, maker, onClose }) => (
   </div>
 );
 
-const fileUrl = (code, m) => `/api/t/${code}/media/${m.id}?dl=1`;
-// iPhone: the share box has "Save images", which puts photos in the Photos app. Android shares only to other apps.
-const canShareFiles = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && navigator.canShare?.({ files: [new File([""], "a.jpg", { type: "image/jpeg" })] });
-// Groups the share box can take at once: at most 10 files and 50 MB, so a phone does not run out of memory.
+// Groups for the share box of an iPhone: at most 30 files and 80 MB at once, so the phone does not run out of memory.
 function groupsOf(list) {
   const out = [];
   for (const m of list) {
     const g = out.at(-1);
-    if (g && g.length < 10 && g.reduce((s, x) => s + x.bytes, 0) + m.bytes <= 50e6) g.push(m);
+    if (g && g.length < 30 && g.reduce((s, x) => s + x.bytes, 0) + m.bytes <= 80e6) g.push(m);
     else out.push([m]);
   }
   return out;
@@ -313,12 +317,13 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
   const [busy, setBusy] = useState(null);
   const [each, setEach] = useState(null); // how far saving one by one has come
   const [ready, setReady] = useState(null); // iPhone: the next group, fetched and waiting for a tap
+  const [got, setGot] = useState(null); // the group on its way: how many files have arrived, of how many
   const gone = useRef(false);
   useEffect(() => () => { gone.current = true; }, []);
   const target = list || all;
   const parts = useMemo(() => planZip(target, (id) => names[id], trip.name), [target]);
   const groups = useMemo(() => groupsOf(target), [target]);
-  const [phone, gallery] = useMemo(() => [isMobile(), canShareFiles()], []);
+  const [phone, gallery] = useMemo(() => [isMobile(), savesByShare()], []);
   const size = (l) => formatBytes(l.reduce((s, m) => s + m.bytes, 0));
   const finish = (text) => { say(text); onSaved(); onClose(); };
 
@@ -338,18 +343,18 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
     for (let i = 0; i < target.length; i++) {
       if (gone.current) return;
       setEach(i + 1);
-      const a = Object.assign(document.createElement("a"), { href: fileUrl(code, target[i]), download: target[i].name });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      await new Promise((r) => setTimeout(r, 800));
+      download(target[i]);
+      await new Promise((r) => setTimeout(r, 500));
     }
     if (!gone.current) finish(phone ? "Sent to your Downloads. Your gallery shows them too." : "Sent to your Downloads.");
   }
   async function prepare(i) {
     setBusy("get");
     try {
-      const files = await Promise.all(groups[i].map(async (m) => new File([await (await fetch(fileUrl(code, m))).blob()], m.name, { type: m.mime })));
+      const files = [];
+      const todo = groups[i].entries();
+      setGot({ n: 0, of: groups[i].length });
+      await Promise.all(Array.from({ length: 6 }, async () => { for (const [n, m] of todo) { files[n] = await getFile(m); setGot((g) => ({ ...g, n: g.n + 1 })); } }));
       setReady({ i, files });
     } catch {
       say("Could not get the photos. Check the internet and try again.");
@@ -357,12 +362,9 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
     setBusy(null);
   }
   async function shareReady() {
-    try {
-      await navigator.share({ files: ready.files });
-    } catch (err) {
-      if (err.name === "AbortError") return;
-      return say("This phone could not save them that way. Use One ZIP file.");
-    }
+    const r = await shareFiles(ready.files);
+    if (r === "closed" || r === "again") return;
+    if (r === "no") return say("This phone could not save them that way. Use “As one ZIP file”.");
     if (groups[ready.i + 1]) prepare(ready.i + 1);
     else finish("Saved to your photos.");
   }
@@ -379,15 +381,15 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
   const first = phone ? [gal, z] : [z, one];
 
   let body;
-  if (ready) {
+  if (busy === "get") {
+    body = <><p className="muted num" role="status">Getting {got.n} of {got.of}…</p><div className="meter"><i style={{ width: `${(got.n / got.of) * 100}%` }} /></div></>;
+  } else if (ready) {
     const g = groups[ready.i], startAt = groups.slice(0, ready.i).flat().length;
     body = <>
       <p className="muted num">{groups.length > 1 ? `Photos ${startAt + 1}–${startAt + g.length} of ${target.length} are ready.` : `${photoCount(g.length)} ready.`}</p>
       <button className="btn wide" data-focus onClick={shareReady}><Download size={22} aria-hidden="true" />Save {g.length === 1 ? "this photo" : `these ${g.length}`}</button>
-      <p className="small muted">In the box that opens, tap “Save images”.</p>
+      <p className="small muted">In the box that opens, tap “Save {g.length === 1 ? "Image" : `${g.length} Images`}”.</p>
     </>;
-  } else if (busy === "get") {
-    body = <p className="muted" role="status">Getting the photos ready…</p>;
   } else if (each !== null) {
     body = <><p className="muted num" role="status">Saving {each} of {target.length}…</p><div className="meter"><i style={{ width: `${(each / target.length) * 100}%` }} /></div><p className="small muted">If the browser asks, allow it to save many files.</p></>;
   } else if (zip) {
@@ -428,18 +430,26 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
 
 /* ---------- sending ---------- */
 
-// Small pictures of the photos that are on their way. Made from the files on this phone.
+// Small pictures of what is on its way. The converter makes them, so this page never opens a big photo itself.
 function Thumb({ item }) {
   const [src, setSrc] = useState(null);
+  const thumb = item.meta?.thumb;
   useEffect(() => {
-    if (!item.file.type.startsWith("image/")) return;
-    const u = URL.createObjectURL(item.file);
+    if (!thumb) return;
+    const u = URL.createObjectURL(thumb);
     setSrc(u);
     return () => URL.revokeObjectURL(u);
-  }, [item.file]);
+  }, [thumb]);
   const ok = item.status === "done";
-  return <div className={ok ? "ok" : ""}>{src && <img src={src} alt="" onError={(e) => (e.target.hidden = true)} />}<i>{ok ? <Check size={18} aria-hidden="true" /> : item.status === "error" ? <AlertCircle size={18} aria-hidden="true" color="var(--danger)" /> : <Clock size={18} aria-hidden="true" />}</i></div>;
+  return <div className={ok ? "ok" : ""}>{src ? <img src={src} alt="" /> : <span className="ph">{item.video ? <Play size={24} aria-hidden="true" /> : <ImageIcon size={24} aria-hidden="true" />}</span>}<i>{ok ? <Check size={18} aria-hidden="true" /> : item.status === "error" ? <AlertCircle size={18} aria-hidden="true" color="var(--danger)" /> : <Clock size={18} aria-hidden="true" />}</i></div>;
 }
+const sentWords = (items) => {
+  const videos = items.filter((i) => i.video).length, photos = items.length - videos;
+  const all = [count(photos, "photo"), count(videos, "video")].filter(Boolean).join(" and ");
+  return items.length === 1 ? `${all} sent` : `All ${all} sent`;
+};
+const count = (n, word) => n > 0 && `${n} ${word}${n === 1 ? "" : "s"}`;
+const toGo = (s) => [count(s.photosLeft, "photo"), count(s.videosLeft, "video")].filter(Boolean).join(" and ");
 
 function Sending({ up, trip, maker, onAdd, onBack }) {
   const { items, stats, busy, retry } = up;
@@ -472,7 +482,7 @@ function Sending({ up, trip, maker, onAdd, onBack }) {
           <svg viewBox="0 0 220 220" aria-hidden="true"><circle cx="110" cy="110" r="100" /><circle cx="110" cy="110" r="100" strokeDasharray={around} strokeDashoffset={around * (1 - stats.fraction)} /></svg>
           <div><span className="slab num">{stats.done}</span><span className="muted num">of {stats.count} sent</span></div>
         </div>
-        <div className="words"><h2 style={{ fontSize: 30 }}>Sending photos</h2><p className="muted">Keep this page open</p></div>
+        <div className="words"><h2 className="num" style={{ fontSize: 30 }}>{toGo(stats)} to go</h2><p className="muted">Keep this page open</p></div>
         <div className="sent">{items.slice(Math.max(0, Math.min(near - 3, items.length - 8)), Math.max(8, near + 5)).map((i) => <Thumb key={i.id} item={i} />)}</div>
       </div>, <>{more}{see("q")}</>
     );
@@ -485,6 +495,6 @@ function Sending({ up, trip, maker, onAdd, onBack }) {
     );
   }
   return page(
-    <Empty art="jumping" title={stats.count === 1 ? "1 photo sent" : `All ${stats.count} photos sent`} text={stats.saved > 1e6 ? `You saved ${formatBytes(stats.saved)} of mobile data.` : null} />, <>{see("")}{more}</>
+    <Empty art="jumping" title={sentWords(items)} text={stats.saved > 1e6 ? `You saved ${formatBytes(stats.saved)} of mobile data.` : null} />, <>{see("")}{more}</>
   );
 }

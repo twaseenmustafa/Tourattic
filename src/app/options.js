@@ -1,8 +1,8 @@
 "use client";
 // Options of one trip, only for its maker.
 import { useState } from "react";
-import { ChevronLeft, ChevronRight, Clock, Image as ImageIcon, Link as LinkIcon, Lock, Share2, Trash2, Upload, Users } from "lucide-react";
-import { Ask, Layer, Person, api, photoCount } from "./ui";
+import { ChevronLeft, ChevronRight, Clock, HardDrive, Image as ImageIcon, Link as LinkIcon, Lock, Share2, Trash2, Upload, Users } from "lucide-react";
+import { Ask, Layer, Person, api, formatBytes, photoCount } from "./ui";
 import { CoverUpload, Looks } from "./ticket";
 
 const day = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
@@ -90,6 +90,7 @@ export function TripOptions({ trip, page, open, onClose, onChange, onDeleted, sa
         {row(Upload, "Friends can add", trip.uploadsOpen ? "Friends can send photos" : "Off: nobody can add photos now", () => save({ uploadsOpen: !trip.uploadsOpen }), { role: "switch", "aria-checked": trip.uploadsOpen, disabled: busy })}
         {row(Lock, "Secret code", trip.hasPin ? "Friends need the code to join" : "Off: anyone with the link can join", () => (trip.hasPin ? save({ pin: null }) : open("pin")), { role: "switch", "aria-checked": trip.hasPin, disabled: busy })}
         {row(Users, friends.length === 1 ? "1 friend" : `${friends.length} friends`, null, () => open("friends"))}
+        <div className="item"><i><HardDrive size={22} aria-hidden="true" /></i><span className="grow">Size<small className="num">{trip.files ? `${formatBytes(trip.storedBytes)} in your Google Drive, ${photoCount(trip.files)}` : "Nothing in your Google Drive yet"}</small></span></div>
         {row(ImageIcon, "Cover and ticket", null, () => open("cover"))}
         {row(Clock, "Link ends", trip.expiresAt ? day(trip.expiresAt) : "Never", () => open("ends"))}
         {row(LinkIcon, "New link", "The old link stops", () => open("newLink"))}

@@ -26,7 +26,11 @@ export default function Photos() {
     setBusy(false);
   }, []);
   useEffect(() => { load(0); }, [load]);
-  const days = useMemo(() => Object.entries(Object.groupBy(media || [], (m) => dayKey(m.takenAt))), [media]);
+  const days = useMemo(() => (media || []).reduce((days, m) => { // not Object.groupBy: iPhones before iOS 17.4 do not have it
+    const key = dayKey(m.takenAt);
+    days.at(-1)?.[0] === key ? days.at(-1)[1].push(m) : days.push([key, [m]]);
+    return days;
+  }, []), [media]);
   const year = String(new Date().getFullYear());
 
   return (

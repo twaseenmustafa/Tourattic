@@ -86,7 +86,7 @@ export function pickHighlights(items, max = 8) {
 
   // Best first, so each burst keeps its best photo.
   const kept = [];
-  for (const e of all.toSorted((a, b) => b.s - a.s)) {
+  for (const e of [...all].sort((a, b) => b.s - a.s)) {
     const h = e.it.m?.hash;
     if (!h || !kept.some((k) => k.it.m?.hash && Math.abs(k.t - e.t) <= BURST_MS && hashBits(k.it.m.hash, h) <= BURST_BITS)) kept.push(e);
   }

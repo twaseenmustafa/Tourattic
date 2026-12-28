@@ -2,10 +2,11 @@
 // Fallback: build a Blob in the page (Chrome spills big blobs to disk; parts are kept smaller to be safe).
 import { downloadZip } from "client-zip";
 import { splitParts, zipPaths } from "./tripLogic";
+import { isApplePhone, isMobile } from "./device";
 
 const GB = 1024 ** 3;
-export const isMobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-const canStream = () => typeof window !== "undefined" && window.isSecureContext && "serviceWorker" in navigator;
+// iPhones do not reliably save what a service worker streams, so there the file is built in the page.
+const canStream = () => !isApplePhone() && typeof window !== "undefined" && window.isSecureContext && "serviceWorker" in navigator;
 
 // Plan the parts for a list of media ({id, name, bytes, memberId, takenAt}).
 export function planZip(media, personName, tripName) {

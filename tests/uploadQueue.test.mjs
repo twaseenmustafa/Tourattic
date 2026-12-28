@@ -94,12 +94,13 @@ test("parseRange reads Google's Range header", () => {
   assert.equal(parseRange(""), 0);
 });
 
-test("uploads in 256 KiB-aligned chunks, 3 files at a time, 1 compression at a time", async () => {
+test("sends 6 files at a time and gets 3 ready at a time", async () => {
   const g = fakeGoogle();
   let compressingNow = 0, maxCompressing = 0;
   const q = createUploadQueue({
     transport: g.transport,
     chunkSize: KB,
+    preparing: 3,
     sleep: noSleep,
     prepare: async (item) => {
       maxCompressing = Math.max(maxCompressing, ++compressingNow);
@@ -108,13 +109,13 @@ test("uploads in 256 KiB-aligned chunks, 3 files at a time, 1 compression at a t
       return { blob: item.file };
     },
   });
-  const files = Array.from({ length: 8 }, (_, i) => makeFile(`f${i}.jpg`, KB * 3 + 1000 * i, i + 1));
+  const files = Array.from({ length: 24 }, (_, i) => makeFile(`f${i}.jpg`, KB * 3 + 1000 * i, i + 1));
   q.add(files);
   await q.whenIdle();
 
   assert.ok(q.items.every((i) => i.status === "done"));
-  assert.equal(g.stats.maxConcurrent, 3);
-  assert.equal(maxCompressing, 1);
+  assert.equal(g.stats.maxConcurrent, 6);
+  assert.equal(maxCompressing, 3);
   await assertStoredExactly(files, g.stored);
 });
 
@@ -257,6 +258,72 @@ test("stress: 300 files over a terrible network all arrive byte-identical, none 
   assert.equal(new Set(finalized).size, 300);
   assert.equal(finalized.length, 300);
   assert.ok(stats.drops > 100 && stats.errors > 10 && stats.expired > 2, JSON.stringify(stats));
-  assert.equal(stats.maxConcurrent, 3);
+  assert.ok(stats.maxConcurrent <= 6);
   await assertStoredExactly(files, stored);
+});
+
+test("a long video never holds up the photos, and only one is converted at a time", async () => {
+  const g = fakeGoogle();
+  let films = 0, release;
+  const hold = new Promise((r) => (release = r));
+  const q = createUploadQueue({
+    transport: g.transport,
+    preparing: 2,
+    sleep: noSleep,
+    prepare: async (item) => {
+      if (item.video) { assert.equal(++films, 1); await hold; films--; }
+      return { blob: item.file };
+    },
+  });
+  const video = (n) => new File([new Uint8Array(50)], `v${n}.mov`, { type: "video/quicktime" });
+  q.add([video(1), video(2), video(3), ...Array.from({ length: 20 }, (_, i) => makeFile(`p${i}.jpg`, 500, i + 1))]);
+  await new Promise((r) => setTimeout(r, 50));
+  const s = queueStats(q.items);
+  assert.deepEqual([s.done, s.photosLeft, s.videosLeft], [20, 0, 3]);
+  release();
+  await q.whenIdle();
+  assert.equal(queueStats(q.items).fraction, 1);
+});
+
+test("the ring never moves back, and agrees with the number of finished files", async () => {
+  const g = fakeGoogle({ dropRate: 0.4, errorRate: 0.1 });
+  let last = 0, checks = 0;
+  const q = createUploadQueue({
+    transport: g.transport,
+    chunkSize: KB,
+    maxRetries: 50,
+    sleep: noSleep,
+    onChange: (items) => {
+      const s = queueStats(items);
+      checks++;
+      assert.ok(s.fraction >= last - 1e-9, `${s.fraction} after ${last}`);
+      assert.ok(s.fraction >= s.done / s.count - 1e-9 && (s.fraction < 1 || s.done === s.count));
+      assert.equal(s.done + s.photosLeft, s.count);
+      last = s.fraction;
+    },
+  });
+  q.add(Array.from({ length: 40 }, (_, i) => makeFile(`r${i}.jpg`, KB * 2 + i, i + 1)));
+  await q.whenIdle();
+  assert.equal(last, 1);
+  assert.ok(checks > 200);
+});
+
+test("files that wait stay on the phone: few are held ready, and a sent one is let go", async () => {
+  const g = fakeGoogle();
+  let most = 0;
+  const q = createUploadQueue({ transport: g.transport, preparing: 3, sleep: noSleep, onChange: (items) => (most = Math.max(most, items.filter((i) => i.blob).length)) });
+  q.add(Array.from({ length: 200 }, (_, i) => makeFile(`m${i}.jpg`, 2000, i + 1)));
+  await q.whenIdle();
+  assert.ok(most <= 33, `${most} files in memory`);
+  assert.ok(q.items.every((i) => i.blob === null));
+});
+
+test("a photo refused because old bytes were still arriving is sent after all", async () => {
+  const g = fakeGoogle();
+  let refused = 0;
+  const transport = { ...g.transport, putChunk: async (...a) => (++refused < 6 && a[2] > 0 ? { status: 400 } : g.transport.putChunk(...a)) };
+  const q = createUploadQueue({ transport, chunkSize: KB, sleep: noSleep });
+  q.add([makeFile("late.jpg", KB * 3, 7)]);
+  await q.whenIdle();
+  assert.equal(q.items[0].status, "done");
 });

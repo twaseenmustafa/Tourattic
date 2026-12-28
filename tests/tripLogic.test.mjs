@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { exifDate, exifToNaive, validNaiveTime, driveFileBelongs, splitParts, zipPaths, dayKey, cleanFileName, dateRange, tripLength, albumDays, videoDate, localNaive } from "../src/app/utils/tripLogic.js";
+import { exifToNaive, validNaiveTime, driveFileBelongs, splitParts, zipPaths, dayKey, cleanFileName, dateRange, tripLength, albumDays, videoDate, localNaive } from "../src/app/utils/tripLogic.js";
+import { dateOf, findTiff } from "../src/app/utils/photoMeta.js";
+
+const exifDate = (b) => dateOf(findTiff(b));
 
 // Minimal JPEG start: SOI + APP1 Exif with IFD0 -> ExifIFD -> DateTimeOriginal.
 function jpegWithDate(date, le = true) {
@@ -23,7 +26,7 @@ function jpegWithDate(date, le = true) {
   return Uint8Array.from([0xff, 0xd8, ...app1, ...t, 0xff, 0xda]);
 }
 
-test("exifDate reads DateTimeOriginal in both byte orders", () => {
+test("a photo's own date: DateTimeOriginal DateTimeOriginal in both byte orders", () => {
   assert.equal(exifDate(jpegWithDate("2024:03:05 23:30:01")), "2024-03-05T23:30:01");
   assert.equal(exifDate(jpegWithDate("2023:12:31 00:00:00", false)), "2023-12-31T00:00:00");
   assert.equal(exifDate(Uint8Array.from([0xff, 0xd8, 0xff, 0xda])), null);

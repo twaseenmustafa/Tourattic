@@ -123,7 +123,7 @@ export async function mediaByCode(code, id) {
   if (!/^[a-z0-9]{10}$/.test(code || "") || !UUID.test(id)) throw new HttpError(404, "Not found.");
   const accountId = await currentOwnerId();
   const m = await must(
-    db().from("media").select(`id, drive_file_id, member_id, name, trip:trips!media_trip_id_fkey!inner(${TRIP})`)
+    db().from("media").select(`id, drive_file_id, member_id, name, mime_type, trip:trips!media_trip_id_fkey!inner(${TRIP})`)
       .eq("id", id).eq("trip.invite_code", code).eq("trip.mine.owner_id", accountId || NOBODY).maybeSingle()
   );
   if (!m) throw new HttpError(404, "Not found.");

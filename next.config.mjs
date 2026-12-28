@@ -6,7 +6,7 @@ const hosts = [process.env.SHARE_ORIGIN, ...(process.env.ALLOWED_ORIGINS || "").
 // What a page may load: our own files, and photo uploads to Google. Nothing from anywhere else, even if bad text ever got into a page.
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`, // wasm: the photo compressor
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`, // wasm: opens HEIC photos
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "media-src 'self' blob:",

@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { db, logActivity, must } from "@/app/lib/server/db";
 import { driveFetch } from "@/app/lib/server/google";
 import { HttpError, json, readBody, route, tripByCode, viewer } from "@/app/lib/server/trips";
@@ -56,7 +57,7 @@ export const POST = route(async (req, { params }) => {
   const row = mediaRow(file, trip, b);
   // finalize is retried; a repeat is a no-op
   const added = await must(db().from("media").upsert(row, { onConflict: "drive_file_id", ignoreDuplicates: true }).select("id"));
-  if (added?.length) await logActivity("uploaded", { trip_id: trip.id, member_id: memberId, detail: { media_id: added[0].id, bytes: row.stored_bytes } });
+  if (added?.length) after(() => logActivity("uploaded", { trip_id: trip.id, member_id: memberId, detail: { media_id: added[0].id, bytes: row.stored_bytes } }));
   // "My own photo" on the ticket: the maker chose it, so everyone with the link may see this one.
   if (b.cover === true && isOwner && row.mime_type.startsWith("image/")) {
     const m = await must(db().from("media").select("id").eq("drive_file_id", file.id).single());

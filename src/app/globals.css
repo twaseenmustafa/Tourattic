@@ -456,6 +456,15 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
   .photos:not(.small) { --h: 200px; }
   .day-title h2 { font-size: 36px; }
 }
+/* Beside the menu an album is narrower: the day cards go under the name until there is room next to it. */
+@media (min-width: 900px) and (max-width: 1399px) {
+  .own .hero .do { grid-area: auto; align-self: end; flex-direction: row-reverse; }
+  .own .hero .days { grid-area: auto; grid-column: 1 / -1; max-width: none; }
+}
+@media (min-width: 900px) and (max-width: 1099px) {
+  .own .hero .inner > div:first-child, .own .hero .do { grid-column: 1 / -1; }
+  .own .hero .do { justify-content: flex-end; }
+}
 
 /* Sending */
 .ring { position: relative; width: 220px; height: 220px; }

@@ -47,7 +47,7 @@ Tourattic is one link for the whole trip. Friends open it, join, and add their p
 | | |
 |---|---|
 | **Your Drive, your photos** | Files go into a private folder in the trip maker's Google Drive. Leave Tourattic, and the photos are still there. |
-| **Small files, sharp photos** | The phone makes every photo a sharp JPEG (2560 pixels wide) and every video an MP4 that plays anywhere, before sending. The date, the camera and the place stay. |
+| **Small files, sharp photos** | The phone makes every photo a sharp JPEG (2560 pixels wide) and, where the phone can, turns videos into MP4, before sending. The date, the camera and the place stay. |
 | **900 photos at once** | Many photos are made ready and sent side by side, and the counter always tells how many are left. |
 | **Made for bad internet** | Lost the signal on a mountain road? Uploads stop, wait, and go on from the same place. |
 | **Albums that sort themselves** | Photos sit under the day they were taken. Tap a friend's circle to see only their photos. |

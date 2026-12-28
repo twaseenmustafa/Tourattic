@@ -23,15 +23,15 @@ export default function Privacy() {
       <h1>Privacy</h1>
       <section>
         <h2>What Tourattic keeps</h2>
-        <p>If you make trips: your Google account ID, email, name and picture link, and your Google sign-in key, locked with encryption, so friends can add photos to your Drive.</p>
+        <p>If you make trips: your Google account ID, email, name and picture link, and your Google sign-in key, locked with encryption, so friends can add photos and videos to your Drive.</p>
         <p>If you join with Google: your Google account ID, email, name and picture link. Nothing from your Drive.</p>
         <p>If you join with only a name: that name.</p>
-        <p>For each photo or video: its name, size, date and who added it. We also keep a list of sign-ins, joins, added, saved, shared and deleted photos, without internet addresses.</p>
+        <p>For each photo or video: its name, size, date and who added it. We also keep a list of sign-ins, joins, and of photos and videos that were added, saved, shared or deleted, without internet addresses.</p>
       </section>
       <section>
-        <h2>Where your photos go</h2>
-        <p>Straight from the phone into a private folder in the Google Drive of the person who made the trip. Tourattic never keeps the photo files itself.</p>
-        <p>Only people who joined the trip can see the photos. There are two exceptions. The person who added a photo, or the trip maker, can make a public link for that one photo. And if the trip maker puts their own photo on the ticket, everyone with the trip link can see that photo.</p>
+        <h2>Where your photos and videos go</h2>
+        <p>Straight from the phone into a private folder in the Google Drive of the person who made the trip. Tourattic never keeps the files itself.</p>
+        <p>Only people who joined the trip can see the photos and videos. There are two exceptions. The person who added a photo or video, or the trip maker, can make a public link for that one. And if the trip maker puts their own photo on the ticket, everyone with the trip link can see that photo.</p>
       </section>
       <section>
         <h2>Your Google Drive</h2>
@@ -39,7 +39,7 @@ export default function Privacy() {
       </section>
       <section>
         <h2>Deleting</h2>
-        <p>Delete a photo and it goes to the Google Drive bin of the trip maker. Delete a trip and its records are removed here, and its folder goes to your Drive bin. To end Tourattic’s access to your account, go to myaccount.google.com/permissions.</p>
+        <p>Delete a photo or video and it goes to the Google Drive bin of the trip maker. Delete a trip and its records are removed here, and its folder goes to your Drive bin. To end Tourattic’s access to your account, go to myaccount.google.com/permissions.</p>
       </section>
       <section>
         <h2>Photos on the main page</h2>

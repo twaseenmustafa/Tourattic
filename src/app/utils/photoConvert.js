@@ -3,6 +3,7 @@
 import { cleanTiff, dateOf, findTiff, isJpeg, readJpeg, withExif } from "./photoMeta.js";
 
 export const MAX_SIDE = 2560;
+export const THUMB = 480;
 const QUALITY = 0.88;
 const MIN_SAVING = 0.15; // a JPEG that gets less than this smaller is sent as it is
 
@@ -45,9 +46,10 @@ export async function convertPhoto(file, heic) {
   // An old browser that ignores the turn of the photo: do not touch it, the original turns itself.
   if (jpeg && !(width * height === w0 * h0)) return { exifTime, reason: "size" };
 
-  const small = 200 / Math.min(width, height);
-  const [t, tx] = canvas(200, 200);
-  tx.drawImage(image, (200 - width * small) / 2, (200 - height * small) / 2, width * small, height * small);
+  // The album shows this one at once, until Google has made its own small picture.
+  const small = Math.min(1, THUMB / Math.max(width, height));
+  const [t, tx] = canvas(Math.max(1, Math.round(width * small)), Math.max(1, Math.round(height * small)));
+  tx.drawImage(image, 0, 0, t.width, t.height);
   const thumb = await toJpeg(t, 0.7);
 
   const scale = Math.min(1, MAX_SIDE / Math.max(width, height));

@@ -1,7 +1,8 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
+import { preload } from "react-dom";
 import { Plus, Share2 } from "lucide-react";
-import { Empty, api, useLayer } from "../../ui";
+import { Empty, useKept, useLayer } from "../../ui";
 import { Memory } from "../../album";
 import { ShareTrip } from "../../ticket";
 import MakeTrip from "../../make";
@@ -24,21 +25,19 @@ function memoryOf(trips) {
 
 export default function Trips() {
   const me = useMe();
-  const [trips, setTrips] = useState(null);
-  const [error, setError] = useState(null);
+  preload("/api/trips", { as: "fetch", crossOrigin: "anonymous" });
+  const { data, error, load } = useKept("/api/trips");
+  const trips = data?.trips;
   const [layer, open, close] = useLayer();
 
-  const load = useCallback(() => api("/api/trips").then((d) => (setTrips(d.trips), setError(null), d.trips), (err) => setError(err.message)), []);
   const make = () => (me?.drive && !me.reconnect ? open({ kind: "make" }) : location.assign(DRIVE_SIGN_IN));
   useEffect(() => {
-    const busy = location.search; // just back from Google to make a trip
-    load().then((list) => {
-      const memory = list && memoryOf(list);
-      if (!memory || busy || document.querySelector("dialog[open]")) return;
-      localStorage.setItem(`tv-memory-${memory.trip.id}`, memory.years);
-      open({ kind: "memory", ...memory });
-    });
-  }, [load]);
+    // With an address like ?make=1 they are just back from Google to make a trip.
+    const memory = trips && memoryOf(trips);
+    if (!memory || location.search || document.querySelector("dialog[open]")) return;
+    localStorage.setItem(`tv-memory-${memory.trip.id}`, memory.years);
+    open({ kind: "memory", ...memory });
+  }, [trips]);
   useEffect(() => {
     if (!me?.drive || !new URLSearchParams(location.search).has("make")) return;
     history.replaceState(null, "", "/trips");
@@ -49,7 +48,7 @@ export default function Trips() {
   return (
     <>
       <header className="page-title"><h1>Trips</h1>{trips?.length > 0 && Make}</header>
-      {me?.reconnect && <div className="space-card" role="status"><p><span className="strong">Google Drive is not connected.</span> Sign in again, so friends can add photos.</p><a className="btn low" href="/api/auth/google/start" style={{ alignSelf: "flex-start" }}>Sign in again</a></div>}
+      {me?.reconnect && <div className="space-card" role="status"><p><span className="strong">Google Drive is not connected.</span> Sign in again, so friends can add photos and videos.</p><a className="btn low" href="/api/auth/google/start" style={{ alignSelf: "flex-start" }}>Sign in again</a></div>}
       {error && !trips ? <Empty who="mountain" title="Your trips did not open" text={error}><button className="btn" onClick={load}>Try again</button></Empty>
         : !trips ? <TripBones />
         : trips.length === 0 ? <Empty who="everyone" title="Where did you go?" text="Make a trip, then send the link."><button className="btn" onClick={make}><Plus size={22} aria-hidden="true" />Make a trip</button></Empty>

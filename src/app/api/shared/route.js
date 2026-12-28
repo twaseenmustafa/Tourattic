@@ -1,6 +1,6 @@
 import { db, must } from "@/app/lib/server/db";
 import { json, requireOwner, route } from "@/app/lib/server/trips";
-import { firstPhotos, mediaTotals } from "../trips/route";
+import { filmRows, firstPhotos, mediaTotals } from "../trips/route";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,7 @@ export const GET = route(async () => {
   );
   const trips = rows.map((r) => r.trips).filter((t) => t.owner_id !== accountId);
   const ids = trips.map((t) => t.id);
-  const [totals, covers] = await Promise.all([mediaTotals(ids), firstPhotos(ids)]);
+  const [totals, covers, films] = await Promise.all([mediaTotals(ids), firstPhotos(ids), filmRows(ids)]);
   return json({
     trips: trips.map((t) => ({
       id: t.id,
@@ -26,6 +26,7 @@ export const GET = route(async () => {
       look: t.look === "photo" && !t.cover_media_id ? "hills" : t.look,
       cover: t.cover_media_id || covers[t.id] || null,
       files: totals.filter((x) => x.trip_id === t.id).reduce((s, x) => s + Number(x.files), 0),
+      videos: films.filter((x) => x.trip_id === t.id).length,
     })),
   });
 });

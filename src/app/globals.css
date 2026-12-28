@@ -100,7 +100,7 @@ a { color: var(--primary); }
 .menu::before { content: ""; position: absolute; inset: auto 0 100%; height: 56px; background: linear-gradient(transparent, var(--bg)); pointer-events: none; }
 .menu .brand, .menu .space { display: none; }
 @media (max-width: 899px) { .menu.only-desk { display: none; } }
-.menu .to { position: relative; z-index: 0; flex: 1; max-width: 120px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 14px; min-height: 72px; color: var(--text); text-decoration: none; font-size: 14px; }
+.menu .to { position: relative; z-index: 0; flex: 1 0 auto; max-width: 140px; white-space: nowrap; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 14px; min-height: 72px; color: var(--text); text-decoration: none; font-size: 14px; }
 .menu .to i { display: grid; place-items: center; width: 52px; height: 28px; border-radius: 26px; }
 .menu .to[aria-current] { font-weight: 600; }
 .menu .to[aria-current] i { height: 52px; margin-top: -24px; background: var(--primary); color: var(--on-primary); animation: rise 320ms var(--ease); }
@@ -146,6 +146,7 @@ a { color: var(--primary); }
 .trip::before { content: ""; position: absolute; inset: 0; background: linear-gradient(rgb(14 17 20 / 40%), rgb(14 17 20 / 0%) 28%, rgb(14 17 20 / 0%) 40%, rgb(14 17 20 / 58%) 66%, rgb(14 17 20 / 82%)); pointer-events: none; }
 .trip > .soft { filter: blur(18px) saturate(1.15); transform: scale(1.12); -webkit-mask-image: linear-gradient(transparent 38%, #000 78%); mask-image: linear-gradient(transparent 38%, #000 78%); }
 .trip::before { z-index: 1; }
+.trip.bone::before { content: none; }
 .trip .open { position: absolute; inset: 0; z-index: 2; border-radius: inherit; outline-offset: -5px; }
 .glass { position: relative; background: color-mix(in srgb, var(--tint, #fff) 76%, transparent); border: 1.5px solid rgb(255 255 255 / 70%); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
 .count { margin: 4px; height: 36px; padding: 0 14px; border-radius: 18px; display: inline-flex; align-items: center; font-size: 16px; font-weight: 600; }
@@ -382,13 +383,17 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 .photos { --h: 120px; --g: 4px; display: flex; flex-wrap: wrap; gap: var(--g); content-visibility: auto; contain-intrinsic-size: auto 600px; }
 .photos::after { content: ""; flex: 1000 1 0; height: 0; }
 .mosaic { display: contents; }
-.tile { position: relative; overflow: hidden; background: var(--fold); height: var(--h); flex: var(--r) 1 calc(var(--r) * var(--h)); -webkit-touch-callout: none; user-select: none; }
+.tile { position: relative; overflow: hidden; background: var(--fold) center / cover no-repeat; height: var(--h); flex: var(--r) 1 calc(var(--r) * var(--h)); -webkit-touch-callout: none; user-select: none; }
 .tile img { width: 100%; height: 100%; object-fit: cover; }
 .tile .ph { display: grid; place-items: center; height: 100%; color: var(--muted); }
 .tile .play { position: absolute; left: 8px; bottom: 8px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: rgb(22 25 28 / 70%); color: #fff; }
 .picking .tile::before, .tile .tick { content: ""; position: absolute; right: 8px; top: 8px; width: 32px; height: 32px; border-radius: 50%; background: var(--surface); box-shadow: inset 0 0 0 2px var(--outline); }
 .tile .tick { display: grid; place-items: center; background: var(--primary); box-shadow: 0 0 0 2px #fff; color: #fff; animation: fade 160ms; }
 .tile[aria-pressed="true"]::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 5px var(--primary); }
+.tile .wait { position: absolute; right: 8px; bottom: 8px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: rgb(22 25 28 / 70%); color: #fff; }
+.tile.coming { animation: fade 260ms var(--ease); }
+.picking .tile.coming { opacity: 0.4; }
+.picking .tile.coming::before { content: none; }
 .tile:focus-visible { outline-offset: -4px; }
 .photos.big .tile { flex: 1 1 100%; height: auto; aspect-ratio: max(var(--r), 0.75); }
 .photos.small { --h: 72px; --g: 3px; }
@@ -398,7 +403,9 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 .zoom button:disabled { opacity: 0.35; cursor: default; }
 .foot { position: fixed; z-index: 9; inset: auto 0 0; display: flex; gap: 12px; padding: 12px 16px calc(var(--bottom) + 8px); background: var(--surface); box-shadow: 0 -4px 16px rgb(34 41 46 / 8%); }
 .foot .btn:last-child { flex: 1; }
-.foot .btn { padding-inline: 18px; }
+.foot .btn { padding-inline: 18px; white-space: nowrap; }
+@media (max-width: 389px) { .foot .btn { font-size: 16px; padding-inline: 14px; gap: 8px; } }
+@media (max-width: 345px) { .foot .btn:last-child:not(:first-child) svg { display: none; } }
 .pick-top { position: sticky; top: 0; z-index: 8; background: var(--bg); }
 @media (max-width: 699px) {
   .app .photos-bleed { margin-inline: -16px; }
@@ -466,9 +473,16 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
   .own .hero .do { justify-content: flex-end; }
 }
 
-/* Sending */
+/* Sending: a pill on every page, and the page behind it */
+.going { position: fixed; z-index: 11; left: 0; right: 0; bottom: calc(var(--bottom) + 88px); margin: 0 auto; width: fit-content; max-width: calc(100% - 32px); min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 4px 14px 4px 13px; border-radius: 26px; background: var(--surface); box-shadow: var(--shadow); font-weight: 600; animation: up 320ms var(--ease); }
+.going .ring { width: 28px; height: 28px; display: grid; place-items: center; color: var(--primary); }
+.going .ring circle { stroke-width: 3; }
+.going > svg { color: var(--muted); }
+body:has(.going) .toast { bottom: calc(var(--bottom) + 156px); }
+@media (hover: hover) { .going:hover { background: #f1f4f6; } }
+@media (min-width: 900px) { .going { left: auto; right: 32px; bottom: 32px; } }
 .ring { position: relative; width: 220px; height: 220px; }
-.ring > svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring > svg:not(.lucide) { width: 100%; height: 100%; transform: rotate(-90deg); }
 .ring circle { fill: none; stroke: var(--fold); stroke-width: 10; }
 .ring circle + circle { stroke: var(--primary); stroke-linecap: round; transition: stroke-dashoffset 500ms var(--ease); }
 .ring div { position: absolute; inset: 0; display: grid; place-content: center; gap: 4px; }
@@ -485,7 +499,9 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 .viewer::backdrop, .story::backdrop { background: none; animation: none; }
 .track { position: absolute; inset: 0; touch-action: pan-x; overflow: auto hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: contain; }
 .track > div { position: relative; height: 100%; }
-.slide { position: absolute; inset-block: 0; padding: 108px 0 274px; scroll-snap-align: center; scroll-snap-stop: always; display: grid; place-items: center; container-type: size; }
+.slide { position: absolute; inset-block: 0; padding: 108px 0 274px; scroll-snap-align: center; scroll-snap-stop: always; container-type: size; }
+/* Its own box: the browser would swipe back a slide that moves by itself. */
+.lift { position: relative; width: 100%; height: 100%; display: grid; place-items: center; transform-origin: 0 0; transform: translate3d(calc(var(--p) * var(--x, 0px)), calc(var(--p) * var(--y, 0px)), 0) scale(calc(1 + var(--p) * (var(--k, 1) - 1))); transition: transform var(--move); }
 .shot { position: relative; width: min(100cqw, calc(100cqh * var(--r))); aspect-ratio: var(--r); background: center / cover no-repeat; }
 .shot :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .shot img { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; opacity: 0; }
@@ -494,10 +510,13 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 .no-film { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; background: rgb(22 25 28 / 72%); }
 /* Closer: only the photo and Back */
 .viewer.zoomed .track { overflow: hidden; touch-action: none; cursor: grab; }
-.viewer :is(.film, .info-btn, .actions, .details) { transition: opacity 200ms; }
+.viewer { --p: 0; --move: 420ms var(--ease); }
+.viewer.open { --p: 1; }
+.viewer.held { --move: 0ms; }
+.viewer :is(.info-btn, .actions) { transition: opacity 200ms; }
 .viewer.zoomed :is(.film, .info-btn, .actions, .details) { opacity: 0; pointer-events: none; }
-.viewer .back { position: absolute; left: 16px; top: max(16px, env(safe-area-inset-top)); z-index: 3; }
-.film { position: absolute; z-index: 2; inset: auto 0 200px; height: 76px; display: flex; align-items: center; overflow: auto hidden; scrollbar-width: none; view-transition-name: film; }
+.viewer .back { position: absolute; left: 16px; top: max(16px, env(safe-area-inset-top)); z-index: 3; view-transition-name: back; }
+.film { position: absolute; z-index: 2; inset: auto 0 200px; height: 76px; display: flex; align-items: center; overflow: auto hidden; scrollbar-width: none; view-transition-name: film; opacity: calc(1 - 2 * var(--p)); transition: opacity var(--move); }
 .film > div { position: relative; flex: none; height: 56px; margin: 0 calc(50% - 26px); }
 .film button { position: absolute; width: 52px; height: 56px; border-radius: 6px; overflow: hidden; opacity: 0.6; background: var(--night-card); transition: transform 300ms var(--ease), opacity 200ms; }
 .film button[aria-current] { transform: scale(1.22); opacity: 1; z-index: 1; }
@@ -512,17 +531,26 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 .facts-card > div:last-child { border: 0; }
 .facts-card dt { font-size: 16px; color: var(--night-muted); flex: none; }
 .facts-card dd { font-weight: 600; display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; text-align: right; }
-.details { position: absolute; z-index: 2; left: 16px; right: 16px; bottom: calc(var(--bottom) + 168px); max-width: 460px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; view-transition-name: details; }
+.facts-card .file { gap: 0; white-space: pre; } /* a long name gets dots in the middle: its number and ending stay in view */
+/* The dark shade belongs to the details, so both move as one. */
+.details { position: absolute; z-index: 2; inset: auto 0 0; padding: 150px 16px calc(var(--bottom) + 168px); display: flex; flex-direction: column; gap: 16px; pointer-events: none; background: linear-gradient(transparent, rgb(22 25 28 / 74%) 150px, var(--night) 260px); view-transition-name: details; transform: translate3d(0, calc((1 - var(--p)) * 100%), 0); transition: transform var(--move), opacity 200ms, visibility 0s; }
+.viewer:not(.open, .held) .details { visibility: hidden; transition: transform var(--move), opacity 200ms, visibility 0s 420ms; }
+/* The buttons stand on a dark base, and the details rise from behind it. */
+.viewer::after { content: ""; position: absolute; z-index: 2; inset: auto 0 0; height: calc(var(--bottom) + 168px); background: linear-gradient(transparent, var(--night) 14px); pointer-events: none; transition: opacity 200ms; }
+.viewer.zoomed::after { opacity: 0; }
+.details > * { width: 100%; max-width: 460px; margin: 0 auto; }
+.frame { position: absolute; visibility: hidden; inset: 0 0 46dvh; }
 .details h2 { font-size: 44px; }
-.viewer.open .slide { padding: 0 0 46dvh; place-items: start center; }
-.viewer.open .film { visibility: hidden; }
-.viewer.open::before { content: ""; position: absolute; z-index: 1; inset: auto 0 0; height: 66%; background: linear-gradient(transparent, rgb(22 25 28 / 74%) 18%, var(--night) 34%); pointer-events: none; }
+.viewer.open .film { pointer-events: none; }
+.viewer .film { touch-action: pan-x; }
+.viewer :is(.info-btn, .actions, .actions > *) { touch-action: none; }
 @media (min-width: 700px) {
   .viewer .back { left: 24px; top: 24px; }
   .viewer .info-btn { left: auto; right: 24px; bottom: auto; top: 24px; }
   .slide { padding: 96px 0 220px; }
   .film { bottom: 126px; }
-  .details { bottom: calc(var(--bottom) + 112px); }
+  .details { padding-bottom: calc(var(--bottom) + 112px); }
+  .viewer::after { height: calc(var(--bottom) + 104px); }
 }
 @media (min-width: 900px) {
   .slide { padding: 20px 0 130px; }
@@ -530,23 +558,23 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
   .viewer .info-btn { right: 32px; top: 32px; }
   .info-btn svg { transform: rotate(-90deg); }
   .info-btn[aria-expanded="true"] svg { transform: rotate(90deg); }
-  .viewer.open .slide { padding: 0 460px 0 0; place-items: center; }
+  .frame { inset: 0 460px 0 0; }
+  .viewer::after { content: none; }
   .film { inset: auto 0 24px; width: 560px; max-width: calc(100% - 848px); margin: 0 auto; }
   .actions { left: auto; right: 32px; width: 360px; bottom: 24px; }
-  .details { left: auto; right: 32px; bottom: auto; top: 120px; width: 408px; }
-  .viewer.open::before { inset: 0 0 0 auto; width: 620px; height: 100%; background: linear-gradient(90deg, transparent, var(--night) 30%); }
-  .viewer.open .actions { width: 408px; }
+  .details { inset: 0 0 0 auto; width: 620px; padding: 120px 32px 32px 180px; pointer-events: auto; background: linear-gradient(90deg, transparent, var(--night) 30%); transform: translate3d(calc((1 - var(--p)) * 100%), 0, 0); }
 }
 /* A phone on its side: the photo takes the whole height, the buttons stand on the right */
 @media (max-height: 500px) and (orientation: landscape) {
   .slide { padding: 0 112px 0 0; }
-  .viewer.open .slide { padding: 0 448px 0 0; place-items: center; }
+  .frame { inset: 0 448px 0 0; }
+  .viewer::after { content: none; }
+  .details > * { opacity: calc(2 * var(--p) - 1); transition: opacity var(--move); }
   .film { display: none; }
   .viewer .back { left: 16px; top: 16px; }
   .viewer .info-btn { left: auto; right: 16px; top: 16px; bottom: auto; }
-  .viewer .actions, .viewer.open .actions { left: auto; right: 16px; bottom: 16px; width: 84px; height: 232px; flex-direction: column; padding: 12px 0; }
-  .viewer.open::before { inset: 0 0 0 auto; width: 448px; height: 100%; background: var(--night); }
-  .details { left: auto; right: 140px; top: 16px; bottom: 16px; width: 292px; overflow: auto; overscroll-behavior: contain; }
+  .viewer .actions { left: auto; right: 16px; bottom: 16px; width: 84px; height: 232px; flex-direction: column; padding: 12px 0; }
+  .details { inset: 0 0 0 auto; width: 448px; padding: 16px 140px 16px 16px; overflow: auto; overscroll-behavior: contain; pointer-events: auto; background: var(--night); transform: translate3d(calc((1 - var(--p)) * 100%), 0, 0); }
   .details h2 { font-size: 32px; }
 }
 
@@ -726,7 +754,7 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 420ms; }
 ::view-transition-old(photo), ::view-transition-new(photo) { height: 100%; width: 100%; object-fit: cover; overflow: clip; }
 ::view-transition-group(photo) { z-index: 1; }
-::view-transition-group(film), ::view-transition-group(info), ::view-transition-group(actions), ::view-transition-group(details) { z-index: 2; }
+::view-transition-group(film), ::view-transition-group(info), ::view-transition-group(actions), ::view-transition-group(details), ::view-transition-group(back) { z-index: 2; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, *::backdrop, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
@@ -741,7 +769,7 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 .me-card .who { padding: 0 24px; margin-top: -44px; position: relative; }
 .me-card .who .person { box-shadow: 0 0 0 5px var(--surface); margin-bottom: 12px; }
 .me-card .who h2 { font-size: 30px; }
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); margin: 20px 16px 16px; background: var(--bg); border-radius: 22px; padding: 14px 0; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); margin: 20px 16px 16px; background: var(--bg); border-radius: 22px; padding: 14px 0; }
 .stats div { display: flex; flex-direction: column-reverse; align-items: center; gap: 2px; }
 .stats div + div { border-left: 1px solid rgb(124 132 139 / 22%); }
 .stats dd { font: 400 28px/1.1 var(--slab); }

@@ -1,6 +1,7 @@
 "use client";
 // Small shared UI pieces for the Tourattic pages.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { flushSync } from "react-dom";
 import { Mountain } from "lucide-react";
 import { Crew, WHO } from "./crew/crew";
@@ -20,7 +21,11 @@ export const weekday = (iso) => inWords(iso, { weekday: "long" });
 export const longDay = (iso) => inWords(iso, { day: "numeric", month: "long" });
 /** Tells the styles how long the longest word of a trip name is, so that the name can shrink to fit. */
 export const fit = (name) => ({ "--word": Math.max(...name.split(/[\s-]+/).map((w) => w.length)) });
-export const photoCount = (n) => (n ? `${n} ${n === 1 ? "photo" : "photos"}` : "No photos yet");
+const some = (n, word) => n > 0 && `${n} ${word}${n === 1 ? "" : "s"}`;
+/** "12 photos and 3 videos" */
+export const howMany = (photos, videos = 0) => [some(photos, "photo"), some(videos, "video")].filter(Boolean).join(" and ") || "Nothing here yet";
+export const isVideo = (m) => m.mime.startsWith("video/");
+export const countOf = (list) => { const videos = list.filter(isVideo).length; return howMany(list.length - videos, videos); };
 
 export async function api(url, { method = "GET", body } = {}) {
   let r;
@@ -34,12 +39,45 @@ export async function api(url, { method = "GET", body } = {}) {
   return data;
 }
 
+// What a page asked for last time. It shows that at once when people come back, and the fresh answer takes its place.
+// at: when it was asked, so an older answer that comes late never wins.
+const kept = new Map();
+const asking = new Map();
+export function ask(url, fresh) {
+  if (!fresh && asking.has(url)) return asking.get(url);
+  const at = Date.now();
+  const answer = api(url).then((data) => {
+    if (!(kept.get(url)?.at > at)) kept.set(url, { data, at });
+    return kept.get(url);
+  }).finally(() => asking.get(url) === answer && asking.delete(url));
+  asking.set(url, answer);
+  return answer;
+}
+export const lastAnswer = (url) => kept.get(url) || { data: null, at: 0 };
+/** Asks again when people come back to the tab and when everything is sent. */
+export function useAgain(load) {
+  useEffect(() => {
+    const look = () => document.visibilityState === "visible" && load();
+    document.addEventListener("visibilitychange", look);
+    addEventListener("all-sent", look);
+    return () => { document.removeEventListener("visibilitychange", look); removeEventListener("all-sent", look); };
+  }, [load]);
+}
+export function useKept(url) {
+  const [state, setState] = useState(() => ({ ...lastAnswer(url), error: null }));
+  const load = useCallback((fresh) => ask(url, fresh).then((answer) => setState({ ...answer, error: null }), (err) => setState((s) => ({ ...s, error: err.message }))), [url]);
+  const again = useCallback(() => load(true), [load]);
+  useEffect(() => { load(); }, [load]);
+  useAgain(again);
+  return { ...state, load: again };
+}
+
 export function Brand({ href = "/" }) {
   return (
-    <a className="brand" href={href}>
+    <Link className="brand" href={href}>
       <Mountain size={28} aria-hidden="true" />
       Tourattic
-    </a>
+    </Link>
   );
 }
 
@@ -138,7 +176,9 @@ export function useLayer() {
     setLayer(next);
   }, []);
   const close = useCallback(() => live.current && history.back(), []);
-  return [layer, open, close];
+  // On the way to another page: that page takes the layer's place, so Back does not open it again.
+  const leave = useCallback(() => { live.current = null; setLayer(null); }, []);
+  return [layer, open, close, leave];
 }
 
 // Glides from the page as it is now to the page after `update`. `from` grows into (or `to()` is where it shrinks to) the big photo.

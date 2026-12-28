@@ -7,8 +7,10 @@ export const dynamic = "force-dynamic";
 
 export const FIELDS = "id, name, starts_on, ends_on, invite_code, pin_hash, uploads_open, expires_at, max_members, look, cover_media_id, created_at, owner_id, members(id, display_name, owner_id, created_at)";
 
-export const shape = (t, totals = [], covers = {}) => {
+export const shape = (t, totals = [], covers = {}, films = []) => {
   const perMember = {};
+  const videos = {};
+  for (const v of films) if (v.trip_id === t.id) videos[v.member_id] = (videos[v.member_id] || 0) + 1;
   let stored = 0;
   let original = 0;
   let files = 0;
@@ -33,23 +35,27 @@ export const shape = (t, totals = [], covers = {}) => {
     look: t.look === "photo" && !t.cover_media_id ? "hills" : t.look,
     cover: t.cover_media_id || covers[t.id] || null,
     files,
+    videos: Object.values(videos).reduce((a, b) => a + b, 0),
     storedBytes: stored,
     originalBytes: original,
-    members: (t.members || []).map((m) => ({ id: m.id, name: m.display_name, isMaker: m.owner_id === t.owner_id, files: perMember[m.id] || 0 })),
+    members: (t.members || []).map((m) => ({ id: m.id, name: m.display_name, isMaker: m.owner_id === t.owner_id, files: perMember[m.id] || 0, videos: videos[m.id] || 0 })),
   };
 };
 
-// Upload totals per trip and member, paged because the Data API caps each response at 1000 rows.
-export async function mediaTotals(tripIds) {
+// The Data API caps each response at 1000 rows, so ask until a page is not full.
+async function allRows(tripIds, query) {
   const rows = [];
   for (let from = 0; tripIds.length; from += 1000) {
-    const { data, error } = await db().from("media_totals").select("*").in("trip_id", tripIds).order("trip_id").order("member_id").range(from, from + 999);
-    if (error) throw error;
+    const data = await must(query().in("trip_id", tripIds).range(from, from + 999));
     rows.push(...data);
     if (data.length < 1000) break;
   }
   return rows;
 }
+// Upload totals per trip and member.
+export const mediaTotals = (tripIds) => allRows(tripIds, () => db().from("media_totals").select("*").order("trip_id").order("member_id"));
+// One row for each video, to say "12 photos and 3 videos".
+export const filmRows = (tripIds) => allRows(tripIds, () => db().from("media").select("trip_id, member_id").like("mime_type", "video/%").order("id"));
 
 // First photo of each trip, for the trip cards.
 export async function firstPhotos(tripIds) {
@@ -62,8 +68,8 @@ export const GET = route(async () => {
   const { data, error } = await db().from("trips").select(FIELDS).eq("owner_id", ownerId).order("created_at", { ascending: false });
   if (error) throw error;
   const ids = data.map((t) => t.id);
-  const [totals, covers] = await Promise.all([mediaTotals(ids), firstPhotos(ids)]);
-  return json({ trips: data.map((t) => shape(t, totals, covers)) });
+  const more = await Promise.all([mediaTotals(ids), firstPhotos(ids), filmRows(ids)]);
+  return json({ trips: data.map((t) => shape(t, ...more)) });
 });
 
 export const POST = route(async (req) => {

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { renderSVG } from "uqr";
 import { Check, Copy, Image as ImageIcon, Lock, MessageCircle, QrCode, Share2 } from "lucide-react";
 import { Layer, api, fit, useToast } from "./ui";
-import { useTripUploader } from "./hooks/useTripUploader";
+import { useCoverUpload } from "./hooks/uploads";
 import { dateRange, tripLength } from "./utils/tripLogic";
 import { LOOKS } from "./utils/looks";
 
@@ -80,17 +80,17 @@ export function Looks({ trip, onPick }) {
 
 // Sends the maker's own photo to the trip's Drive folder and puts it on the ticket. Draws nothing.
 export function CoverUpload({ code, file, onDone }) {
-  const { items, add } = useTripUploader(code, { cover: true });
-  const status = items[0]?.status;
+  const [item, send] = useCoverUpload(code);
+  const status = item?.status;
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    api(`/api/t/${code}/join`, { method: "POST", body: { google: true } }).then(() => add([file]), (err) => onDone(err.message));
+    api(`/api/t/${code}/join`, { method: "POST", body: { google: true } }).then(() => send(file), (err) => onDone(err.message));
   }, []);
   useEffect(() => {
     if (status === "done") onDone(null);
-    if (status === "error") onDone(items[0].error || "The photo could not be sent.");
+    if (status === "error") onDone(item.error || "The photo could not be sent.");
   }, [status]);
   return null;
 }
@@ -98,7 +98,7 @@ export function CoverUpload({ code, file, onDone }) {
 export function ShareTrip({ trip, onClose, children }) {
   const [toast, say] = useToast();
   const [copied, setCopied] = useState(false);
-  const text = `Add your photos from "${trip.name}" here: ${trip.inviteUrl}`;
+  const text = `Add your photos and videos from "${trip.name}" here: ${trip.inviteUrl}`;
   async function copy() {
     try {
       await navigator.clipboard.writeText(trip.inviteUrl);
@@ -110,7 +110,7 @@ export function ShareTrip({ trip, onClose, children }) {
   }
   async function other() {
     if (!navigator.share) return copy();
-    await navigator.share({ title: trip.name, text: `Add your photos from "${trip.name}" here:`, url: trip.inviteUrl }).catch((err) => err.name !== "AbortError" && say("Could not open the other apps. Use Copy link."));
+    await navigator.share({ title: trip.name, text: `Add your photos and videos from "${trip.name}" here:`, url: trip.inviteUrl }).catch((err) => err.name !== "AbortError" && say("Could not open the other apps. Use Copy link."));
   }
   return (
     <Layer kind="page-layer wide look" label="Share trip" onClose={onClose} style={lookStyle(trip)}>
@@ -118,7 +118,7 @@ export function ShareTrip({ trip, onClose, children }) {
         <div className="share">
           <div className="top"><button className="btn n low" onClick={onClose}><Check size={22} aria-hidden="true" />Done</button><h2 className="slab">Share trip</h2></div>
           <div className="place"><Ticket trip={trip} /></div>
-          <div className="words"><h2>Send this to your friends</h2><p>They open it, join, and add photos.</p></div>
+          <div className="words"><h2>Send this to your friends</h2><p>They open it, join, and add photos and videos.</p></div>
           <div className="low-part">
             <button className="btn w wide" data-focus onClick={copy}>{copied ? <Check size={22} aria-hidden="true" /> : <Copy size={22} aria-hidden="true" />}<span aria-live="polite">{copied ? "Link copied" : "Copy link"}</span></button>
             <div className="two">

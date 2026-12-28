@@ -1,17 +1,18 @@
 "use client";
-// Two fingers, a double tap or the mouse wheel bring a photo closer. Pulling it down closes it, as in a phone gallery.
+// Two fingers, a double tap or the mouse wheel bring a photo closer. Pulling it down closes it and pushing it up shows its details, as in a phone gallery.
 import { useEffect, useRef } from "react";
 
 const MOVE = "transform 280ms cubic-bezier(0.22, 0.8, 0.24, 1)";
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 
 // box: the element that takes the fingers. find(): the photo in it now (null for a video). id: changes with the photo.
-export function useZoom(box, find, id, { onZoom, onPullDown }) {
+// onLift(dy, end, speed): the finger moves the details. open: they are open now.
+export function useZoom(box, find, id, { onZoom, onPullDown, onLift, open }) {
   const calls = useRef({});
-  calls.current = { find, onZoom, onPullDown };
+  calls.current = { find, onZoom, onPullDown, onLift, open };
   useEffect(() => {
-    const area = box.current;
-    let el = null, base, s = 1, x = 0, y = 0;
+    const area = box.current, page = area.closest("dialog");
+    let el = null, base, k = 1, s = 1, x = 0, y = 0; // k: how much smaller the open details have made the photo already
     let drawn = 1; // the size the browser has drawn. The rest is stretched, and drawn again when the fingers stop, so it is always sharp.
     let g = null; // what the fingers do now
     let tap = null; // the last tap, to know a double tap
@@ -22,13 +23,14 @@ export function useZoom(box, find, id, { onZoom, onPullDown }) {
       el = calls.current.find();
       if (!el) return false;
       base = el.getBoundingClientRect();
+      k = base.width / el.offsetWidth || 1;
       Object.assign(el.style, { position: "absolute", left: `${el.offsetLeft}px`, top: `${el.offsetTop}px`, transformOrigin: "0 0" });
       return true;
     }
     const most = () => clamp((2 * (el.querySelector("img")?.naturalWidth || 0)) / base.width, 4, 10);
     function draw(smooth) {
       el.style.transition = smooth ? MOVE : "none";
-      el.style.transform = `translate(${x}px, ${y}px) scale(${s / drawn})`;
+      el.style.transform = `translate(${x / k}px, ${y / k}px) scale(${s / drawn})`;
     }
     // The photo never leaves the screen; when it is smaller than the screen it moves to the middle.
     function keepIn() {
@@ -55,7 +57,7 @@ export function useZoom(box, find, id, { onZoom, onPullDown }) {
       calm = setTimeout(() => {
         if (s === 1) return clean();
         drawn = s;
-        Object.assign(el.style, { width: `${base.width * s}px`, height: `${base.height * s}px` });
+        Object.assign(el.style, { width: `${(base.width * s) / k}px`, height: `${(base.height * s) / k}px` });
         draw(false);
       }, 300);
     }
@@ -75,14 +77,16 @@ export function useZoom(box, find, id, { onZoom, onPullDown }) {
 
     const start = (e) => {
       const t = e.touches;
+      if (g?.kind === "lift") calls.current.onLift(g.lift, true, 0); // a second finger ends it
+      const side = !area.contains(e.target); // on the small photos or a button: from there only the details can be pushed up
       if (t.length === 2) {
-        if (!take()) return;
+        if (side || !take()) return;
         e.preventDefault();
         clearTimeout(calm);
         g = { kind: "pinch", ...two(t), z: { s, x, y } };
         calls.current.onZoom(true);
       } else if (t.length === 1) {
-        g = { kind: s > 1 ? "pan" : "look", px: t[0].clientX, py: t[0].clientY, x, y, at: e.timeStamp };
+        g = side && s > 1 ? null : { kind: s > 1 ? "pan" : "look", side, px: t[0].clientX, py: t[0].clientY, x, y, at: e.timeStamp };
       }
     };
     const move = (e) => {
@@ -103,7 +107,19 @@ export function useZoom(box, find, id, { onZoom, onPullDown }) {
         y = g.y + dy;
         return draw();
       }
-      if (g.kind === "look" && g.moved) g.kind = dy > Math.abs(dx) * 1.2 && e.cancelable && take() ? "pull" : "swipe";
+      if (g.kind === "look" && g.moved) {
+        const upright = Math.abs(dy) > Math.abs(dx) * 1.2 && e.cancelable;
+        g.kind = upright && (dy < 0 || calls.current.open) ? "lift" : upright && !g.side && take() ? "pull" : "swipe";
+        g.from = dy; // the first 10 pixels only told us the direction: no jump
+      }
+      if (g.kind === "lift") {
+        e.preventDefault();
+        const t0 = g.last || { y: g.py, at: g.at };
+        g.speed = (t[0].clientY - t0.y) / Math.max(1, e.timeStamp - t0.at); // pixels in a millisecond
+        g.last = { y: t[0].clientY, at: e.timeStamp };
+        g.lift = dy - g.from;
+        return calls.current.onLift(g.lift);
+      }
       if (g.kind === "pull") {
         e.preventDefault();
         x = dx * 0.6;
@@ -123,13 +139,14 @@ export function useZoom(box, find, id, { onZoom, onPullDown }) {
         if (e.touches.length) g = { kind: s > 1 ? "pan" : "swipe", px: e.touches[0].clientX, py: e.touches[0].clientY, x, y, moved: true };
         return rest();
       }
+      if (was.kind === "lift") return calls.current.onLift(was.lift, true, e.timeStamp - was.last.at > 80 ? 0 : was.speed);
       if (was.kind === "pull") {
         if (y > 110) return calls.current.onPullDown();
         el.style.opacity = "";
         return rest();
       }
       if (was.kind === "pan" && was.moved) return rest();
-      if (was.moved || e.timeStamp - was.at > 300) return (tap = null);
+      if (was.side || was.moved || e.timeStamp - was.at > 300) return (tap = null);
       if (tap && e.timeStamp - tap.at < 320 && Math.hypot(tap.x - was.px, tap.y - was.py) < 40) {
         e.preventDefault(); // else the browser also sends a mouse double click
         tap = null;
@@ -158,10 +175,11 @@ export function useZoom(box, find, id, { onZoom, onPullDown }) {
       addEventListener("pointerup", () => { removeEventListener("pointermove", drag); if (el) rest(); }, { once: true });
     };
     const stop = (e) => e.preventDefault(); // Safari: never zoom the whole page here
-    const on = { touchstart: start, touchmove: move, touchend: end, touchcancel: end, wheel, dblclick: double, pointerdown: down, gesturestart: stop };
-    for (const [k, f] of Object.entries(on)) area.addEventListener(k, f, { passive: false });
+    const on = [[page, { touchstart: start, touchmove: move, touchend: end, touchcancel: end }], [area, { wheel, dblclick: double, pointerdown: down, gesturestart: stop }]];
+    const each = (what) => on.forEach(([el, all]) => Object.entries(all).forEach(([k, f]) => el[what](k, f, { passive: false })));
+    each("addEventListener");
     return () => {
-      for (const [k, f] of Object.entries(on)) area.removeEventListener(k, f);
+      each("removeEventListener");
       clearTimeout(calm);
       if (el) calls.current.onZoom(false);
       clean();

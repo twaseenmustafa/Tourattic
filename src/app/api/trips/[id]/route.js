@@ -2,7 +2,7 @@ import { db, logActivity, must } from "@/app/lib/server/db";
 import { hashPin } from "@/app/lib/server/crypto";
 import { driveFetch } from "@/app/lib/server/google";
 import { HttpError, json, lookValue, newInviteCode, pinValue, readBody, requireOwner, route, text } from "@/app/lib/server/trips";
-import { FIELDS, firstPhotos, mediaTotals, shape } from "../route";
+import { FIELDS, filmRows, firstPhotos, mediaTotals, shape } from "../route";
 
 export const dynamic = "force-dynamic";
 
@@ -47,7 +47,7 @@ export const PATCH = route(async (req, { params }) => {
     .select(FIELDS)
     .single();
   if (error) throw error;
-  return json({ trip: shape(data, ...(await Promise.all([mediaTotals([data.id]), firstPhotos([data.id])]))) });
+  return json({ trip: shape(data, ...(await Promise.all([mediaTotals([data.id]), firstPhotos([data.id]), filmRows([data.id])]))) });
 });
 
 // Removes the trip from Tourattic and moves its Drive folder to the owner's Drive trash (restorable for 30 days).

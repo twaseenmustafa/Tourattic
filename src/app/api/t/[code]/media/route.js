@@ -7,6 +7,9 @@ import { driveFileBelongs } from "@/app/utils/tripLogic";
 
 export const dynamic = "force-dynamic";
 
+const COLUMNS = "id, member_id, name, mime_type, taken_at, stored_bytes, original_bytes, width, height";
+const shape = (m) => ({ id: m.id, memberId: m.member_id, name: m.name, mime: m.mime_type, takenAt: m.taken_at, bytes: Number(m.stored_bytes), originalBytes: Number(m.original_bytes), width: m.width, height: m.height });
+
 // Gallery list for members and the owner. Drive IDs stay on the server; tiles use /media/<id>.
 export const GET = route(async (_req, { params }) => {
   const trip = await tripByCode(params.code);
@@ -18,7 +21,7 @@ export const GET = route(async (_req, { params }) => {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await db()
       .from("media")
-      .select("id, member_id, name, mime_type, taken_at, stored_bytes, original_bytes, width, height")
+      .select(COLUMNS)
       .eq("trip_id", trip.id)
       .order("taken_at", { ascending: true })
       .order("id")
@@ -30,7 +33,7 @@ export const GET = route(async (_req, { params }) => {
   const members = await membersQuery;
   return json({
     members: members.map((m) => ({ id: m.id, name: m.display_name })),
-    media: media.map((m) => ({ id: m.id, memberId: m.member_id, name: m.name, mime: m.mime_type, takenAt: m.taken_at, bytes: Number(m.stored_bytes), originalBytes: Number(m.original_bytes), width: m.width, height: m.height })),
+    media: media.map(shape),
   });
 });
 
@@ -56,12 +59,10 @@ export const POST = route(async (req, { params }) => {
 
   const row = mediaRow(file, trip, b);
   // finalize is retried; a repeat is a no-op
-  const added = await must(db().from("media").upsert(row, { onConflict: "drive_file_id", ignoreDuplicates: true }).select("id"));
-  if (added?.length) after(() => logActivity("uploaded", { trip_id: trip.id, member_id: memberId, detail: { media_id: added[0].id, bytes: row.stored_bytes } }));
+  const added = await must(db().from("media").upsert(row, { onConflict: "drive_file_id", ignoreDuplicates: true }).select(COLUMNS));
+  const m = added?.[0] || (await must(db().from("media").select(COLUMNS).eq("drive_file_id", file.id).single()));
+  if (added?.length) after(() => logActivity("uploaded", { trip_id: trip.id, member_id: memberId, detail: { media_id: m.id, bytes: row.stored_bytes } }));
   // "My own photo" on the ticket: the maker chose it, so everyone with the link may see this one.
-  if (b.cover === true && isOwner && row.mime_type.startsWith("image/")) {
-    const m = await must(db().from("media").select("id").eq("drive_file_id", file.id).single());
-    await must(db().from("trips").update({ look: "photo", cover_media_id: m.id }).eq("id", trip.id));
-  }
-  return json({ ok: true });
+  if (b.cover === true && isOwner && row.mime_type.startsWith("image/")) await must(db().from("trips").update({ look: "photo", cover_media_id: m.id }).eq("id", trip.id));
+  return json({ media: shape(m) });
 });

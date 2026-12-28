@@ -159,9 +159,10 @@ export async function tripCard(code, host) {
   const trip = await tripByCode(code);
   const { memberId, isOwner, accountId } = await viewer(trip, { required: false });
   const mine = trip.mine[0]?.id === memberId ? trip.mine[0] : null;
-  const [member, totals] = await Promise.all([
+  const [member, totals, videos] = await Promise.all([
     mine || !memberId ? mine : must(db().from("members").select("id, display_name").eq("id", memberId).eq("trip_id", trip.id).maybeSingle()),
     must(db().from("media_totals").select("files").eq("trip_id", trip.id)),
+    db().from("media").select("id", { count: "exact", head: true }).eq("trip_id", trip.id).like("mime_type", "video/%").then(({ count, error }) => { if (error) throw error; return count; }),
   ]);
   const expired = Boolean(tripExpired(trip));
   return {
@@ -175,6 +176,7 @@ export async function tripCard(code, host) {
     isOwner,
     look: trip.look === "photo" && !trip.cover_media_id ? "hills" : trip.look,
     files: totals.reduce((s, t) => s + Number(t.files), 0),
+    videos,
     inviteUrl: `${shareOrigin()}/t/${trip.invite_code}`,
     signedIn: Boolean(accountId),
     // Google only sends people back to APP_ORIGIN, so on another address (phone tests over Wi-Fi) the button cannot work.

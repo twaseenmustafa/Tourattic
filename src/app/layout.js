@@ -1,4 +1,5 @@
 import { Figtree, Hepta_Slab, Hind_Siliguri } from "next/font/google";
+import Uploads from "./uploads";
 import "./globals.css";
 
 const sans = Figtree({ subsets: ["latin"], weight: "variable", variable: "--font-sans", display: "swap" });
@@ -9,7 +10,7 @@ const bangla = Hind_Siliguri({ subsets: ["bengali"], weight: ["300", "400", "600
 export const metadata = {
   metadataBase: new URL(process.env.SHARE_ORIGIN || process.env.APP_ORIGIN || "http://localhost:3000"),
   title: "Tourattic",
-  description: "Everyone\u2019s trip photos, in one album. Send one link. Friends add their photos.",
+  description: "Everyone\u2019s trip photos and videos, in one album. Send one link. Friends add theirs.",
   robots: { index: false },
 };
 
@@ -18,7 +19,7 @@ export const viewport = { width: "device-width", initialScale: 1, viewportFit: "
 export default function RootLayout({ children }) {
   return (
     <html lang="en" className={`${sans.variable} ${slab.variable} ${bangla.variable}`}>
-      <body>{children}</body>
+      <body>{children}<Uploads /></body>
     </html>
   );
 }

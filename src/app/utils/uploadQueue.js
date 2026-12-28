@@ -217,9 +217,10 @@ export function createUploadQueue({
   }
 
   return {
-    add(files) {
+    // more: what the page wants to remember with each file, like the trip it goes to
+    add(files, more) {
       for (const file of files) {
-        items.push({ id: nextId++, file, name: file.name, size: file.size, video: mediaType(file).startsWith("video/"), status: "queued", sent: 0, progress: 0, prepared: 0 });
+        items.push({ ...more, id: nextId++, file, name: file.name, size: file.size, video: mediaType(file).startsWith("video/"), status: "queued", sent: 0, progress: 0, prepared: 0 });
       }
       emit();
       pump();
@@ -231,6 +232,11 @@ export function createUploadQueue({
       item.status = item.blob ? "ready" : "queued";
       emit();
       pump();
+    },
+    // Takes finished files off the list, and with `failed` also the ones that could not be sent.
+    clear({ failed = false } = {}) {
+      for (let i = items.length; i--; ) if (items[i].status === "done" || (failed && items[i].status === "error")) items.splice(i, 1);
+      emit();
     },
     get items() {
       return items;

@@ -1,5 +1,6 @@
 // One phone video in, one MP4 out that every phone plays: H.264 with AAC sound, at most 1080p, ready to start at once.
-import { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Mp4OutputFormat, Output, Quality, canEncodeVideo } from "mediabunny";
+import { ALL_FORMATS, BlobSource, BufferTarget, CanvasSink, Conversion, Input, Mp4OutputFormat, Output, Quality, canEncodeVideo } from "mediabunny";
+import { THUMB } from "../utils/photoConvert";
 
 const MAX_SIDE = 1920, MAX_SHORT = 1080;
 // Encoders guess 30 pictures a second when nobody tells them, and then make a 60 fps video twice as big as asked.
@@ -9,12 +10,20 @@ if (configure) VideoEncoder.prototype.configure = function (c) { return configur
 
 const RATE = 10e6; // bits a second for 1080p at 30 pictures a second
 
-async function convert(file, limit, onProgress) {
+// One picture of the video for the album, until Google has made its own. No picture is fine too.
+async function poster(track, width, height) {
+  const small = Math.min(1, THUMB / Math.max(width, height));
+  const shot = track.canDecode().then((ok) => ok && new CanvasSink(track, { width: Math.round(width * small), height: Math.round(height * small), fit: "fill" }).getCanvas(0.5)).then((r) => r?.canvas.convertToBlob({ type: "image/jpeg", quality: 0.7 }));
+  return Promise.race([shot.catch(() => null), new Promise((r) => setTimeout(r, 4000))]);
+}
+
+async function convert(file, limit, onProgress, found) {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
     const video = await input.getPrimaryVideoTrack();
     if (!video) return { reason: "no-video" };
     const [codec, width, height, seconds, hdr] = await Promise.all([video.getCodec(), video.getDisplayWidth(), video.getDisplayHeight(), input.computeDuration(), video.hasHighDynamicRange()]);
+    found.thumb = await poster(video, width, height);
     const scale = Math.min(1, MAX_SIDE / Math.max(width, height), MAX_SHORT / Math.min(width, height));
     const even = (n) => Math.round((n * scale) / 2) * 2;
     const size = { width: even(width), height: even(height) };
@@ -46,6 +55,7 @@ async function convert(file, limit, onProgress) {
 }
 
 self.onmessage = async ({ data: { id, file, limit } }) => {
-  const r = await convert(file, limit, (progress) => self.postMessage({ id, progress })).catch((err) => ({ reason: String(err?.message || err) }));
-  self.postMessage({ id, done: true, ...r }, r.bytes ? [r.bytes] : []);
+  const found = {};
+  const r = await convert(file, limit, (progress) => self.postMessage({ id, progress }), found).catch((err) => ({ reason: String(err?.message || err) }));
+  self.postMessage({ id, done: true, ...found, ...r }, r.bytes ? [r.bytes] : []);
 };

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AlertCircle } from "lucide-react";
 import { Brand, GoogleG } from "../ui";
@@ -24,8 +25,8 @@ export default async function SignIn({ searchParams }) {
         {error && <p className="error" role="alert"><AlertCircle size={20} aria-hidden="true" />{Object.hasOwn(ERRORS, error) ? ERRORS[error] : "Google sign-in did not finish. Please try again."}</p>}
         <InAppNote />
         <a className="btn wide" href="/api/auth/google/start"><GoogleG />Continue with Google</a>
-        <p>Photos stay in your own Google Drive.</p>
-        <a className="btn q low" href="/privacy" style={{ alignSelf: "center" }}>Privacy</a>
+        <p>Photos and videos stay in your own Google Drive.</p>
+        <Link className="btn q low" href="/privacy" style={{ alignSelf: "center" }}>Privacy</Link>
       </div>
     </main>
   );

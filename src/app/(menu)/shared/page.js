@@ -1,13 +1,12 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import { Empty, Person, api } from "../../ui";
+import { preload } from "react-dom";
+import { Empty, Person, useKept } from "../../ui";
 import { TripBones, TripCard } from "../card";
 
 export default function Shared() {
-  const [trips, setTrips] = useState(null);
-  const [error, setError] = useState(null);
-  const load = useCallback(() => api("/api/shared").then((d) => setTrips(d.trips), (err) => setError(err.message)), []);
-  useEffect(() => { load(); }, [load]);
+  preload("/api/shared", { as: "fetch", crossOrigin: "anonymous" });
+  const { data, error, load } = useKept("/api/shared");
+  const trips = data?.trips;
   return (
     <>
       <header className="page-title"><h1>Shared</h1></header>

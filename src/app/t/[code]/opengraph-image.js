@@ -8,7 +8,7 @@ import { dateRange, tripLength } from "@/app/utils/tripLogic";
 
 // The picture a chat shows with the link: the same ticket the maker shares. Its photo is the one
 // the maker picked for the ticket, which the invitation page already shows to anyone with the link.
-export const alt = "A ticket to add your trip photos. Tourattic";
+export const alt = "A ticket to add your trip photos and videos. Tourattic";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/jpeg";
 
@@ -96,8 +96,8 @@ async function draw(t, trip) {
           </div>
         </div>
         <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 22, color: "#fff" }}>
-          <div style={{ fontFamily: "Hepta Slab", fontSize: 78, lineHeight: 1.05 }}>Add your photos</div>
-          <div style={{ fontSize: 32, lineHeight: 1.35, color: "rgba(255,255,255,.85)" }}>{`${t.from || "A friend"} made one album for everyone’s trip photos.`}</div>
+          <div style={{ fontFamily: "Hepta Slab", fontSize: 66, lineHeight: 1.05 }}>Add your photos & videos</div>
+          <div style={{ fontSize: 32, lineHeight: 1.35, color: "rgba(255,255,255,.85)" }}>{`${t.from || "A friend"} made one album for the whole trip.`}</div>
           <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 18, fontFamily: "Hepta Slab", fontSize: 38 }}><img src={LOGO} width={44} height={44} />Tourattic</div>
         </div>
       </div>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Mountain } from "lucide-react";
+import { Crew, WHO } from "./crew/crew";
 
 export function formatBytes(n) {
   if (!n) return "0 MB";
@@ -49,10 +50,11 @@ export const Person = ({ name, i = 0, size = 44 }) => (
   <span className="person" aria-hidden="true" style={{ width: size, height: size, fontSize: Math.max(14, size * 0.42), background: colourOf(i) }}>{firstLetter(name)}</span>
 );
 
-export function Empty({ art, title, text, children }) {
+/** An empty page with the friend that fits: Mountain is sad when something failed, Cloud sleeps while nothing is here, Sun laughs when it worked. */
+export function Empty({ who, title, text, children }) {
   return (
     <div className="mid">
-      <img className="art" src={`/art/${art}.svg`} alt="" />
+      <Crew who={who === "everyone" ? undefined : WHO.indexOf(who)} hello />
       <div className="words"><h2>{title}</h2>{text && <p className="muted">{text}</p>}</div>
       {children}
     </div>

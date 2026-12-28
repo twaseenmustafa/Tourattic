@@ -40,7 +40,7 @@ const nextConfig = {
     // Pages only: files from guests carry their own, stricter rule (thumbs.js).
     { source: "/((?!api/).*)", headers: [{ key: "Content-Security-Policy", value: csp }] },
     // Drawings and sample photos hardly ever change. A day in the browser, and a month while it checks for a new one.
-    { source: "/:dir(art|photos)/:file", headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=2592000" }] },
+    { source: "/:dir(art|photos|crew)/:file", headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=2592000" }] },
   ],
 };
 

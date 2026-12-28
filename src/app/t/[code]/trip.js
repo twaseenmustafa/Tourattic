@@ -5,6 +5,7 @@ import { AlertCircle, ArrowRight, Calendar, Check, ChevronLeft, ChevronRight, Ci
 import { Brand, Empty, GoogleG, Layer, Person, api, formatBytes, longDay, photoCount, useToast, weekday } from "../../ui";
 import { DayCards, DayPart, Friends, Story, Viewer, keepPlace, usePhotoLayer, usePhotoSize } from "../../album";
 import { Picture, ShareTrip } from "../../ticket";
+import { Crew } from "../../crew/crew";
 import { Menu } from "../../menu";
 import { TripOptions } from "../../options";
 import { useTripUploader } from "../../hooks/useTripUploader";
@@ -42,8 +43,8 @@ export default function TripPage({ code, given }) {
     if (!given) load(q.has("google"));
   }, [given, load]);
 
-  if (error?.status === 404 || (trip?.expired && !trip.member && !trip.isOwner)) return <div className="full"><div className="top"><Brand /></div><Empty art="looking" title="This link ended" text="Ask your friend to send a new one." /></div>;
-  if (error) return <div className="full"><div className="top"><Brand /></div><Empty art="looking" title="The album did not open" text={error.message}><button className="btn" onClick={() => load()}>Try again</button></Empty></div>;
+  if (error?.status === 404 || (trip?.expired && !trip.member && !trip.isOwner)) return <div className="full"><div className="top"><Brand /></div><Empty who="mountain" title="This link ended" text="Ask your friend to send a new one." /></div>;
+  if (error) return <div className="full"><div className="top"><Brand /></div><Empty who="mountain" title="The album did not open" text={error.message}><button className="btn" onClick={() => load()}>Try again</button></Empty></div>;
   if (!trip) return <Opening />;
   if (!trip.member && !trip.isOwner) return <Invitation code={code} trip={trip} error={authError} onJoined={load} />;
   return <Album code={code} trip={trip} reload={load} />;
@@ -200,7 +201,7 @@ function Album({ code, trip, reload }) {
   const stories = useMemo(() => days.filter((d) => d.key !== "other"), [days]); // a story is a day of the trip
   const dayOf = useMemo(() => Object.fromEntries(days.flatMap((d) => d.list.map((m) => [m.id, d]))), [days]);
 
-  if (error && !data) return <div className="full"><div className="top"><Brand /></div><Empty art="looking" title="The album did not open" text={error}><button className="btn" onClick={load}>Try again</button></Empty></div>;
+  if (error && !data) return <div className="full"><div className="top"><Brand /></div><Empty who="mountain" title="The album did not open" text={error}><button className="btn" onClick={load}>Try again</button></Empty></div>;
   if (!data) return <Opening />;
 
   const add = (e) => {
@@ -256,7 +257,7 @@ function Album({ code, trip, reload }) {
         )}
 
         {media.length === 0 ? (
-          <Empty art="waiting" title="The album is empty" text="Be the first to add photos.">{Add}</Empty>
+          <Empty who="cloud" title="The album is empty" text="Be the first to add photos.">{Add}</Empty>
         ) : (
           <main className={`album ${picks ? "picking" : ""}`} {...pinch}>
             {!picks && <DayCards days={stories} onOpen={(i) => open({ kind: "story", i })} />}
@@ -292,7 +293,7 @@ function Album({ code, trip, reload }) {
 
 const Closed = ({ trip, maker, onClose }) => (
   <div className="mid" style={{ padding: 0 }}>
-    <img className="art" src="/art/waiting.svg" alt="" style={{ height: 160 }} />
+    <Crew who={0} />
     <div className="words"><h2>Adding is off</h2><p className="muted">{trip.isOwner ? "Turn on “Friends can add” in Options." : `${maker} closed this album. You can still look and save.`}</p></div>
     <button className="btn wide" data-focus onClick={onClose}>See the photos</button>
   </div>
@@ -471,7 +472,7 @@ function Sending({ up, trip, maker, onAdd, onBack }) {
 
   if (offline) {
     return page(
-      <Empty art="looking" title="No internet" text="It starts again by itself."><div style={{ width: "min(342px, 100%)" }}><div className="meter"><i style={{ width: `${stats.fraction * 100}%` }} /></div><p className="num" style={{ marginTop: 12 }}>{stats.done} of {photoCount(stats.count)} are safe</p></div></Empty>, see()
+      <Empty who="mountain" title="No internet" text="It starts again by itself."><div style={{ width: "min(342px, 100%)" }}><div className="meter"><i style={{ width: `${stats.fraction * 100}%` }} /></div><p className="num" style={{ marginTop: 12 }}>{stats.done} of {photoCount(stats.count)} are safe</p></div></Empty>, see()
     );
   }
   if (busy) {
@@ -487,14 +488,14 @@ function Sending({ up, trip, maker, onAdd, onBack }) {
       </div>, <>{more}{see("q")}</>
     );
   }
-  if (full) return page(<Empty art="looking" title={trip.isOwner ? "Your Drive is full" : `${maker}’s Drive is full`} text={trip.isOwner ? "Your photos are still on your phone. Make space in Google Drive." : `Your photos are still on your phone. Ask ${maker} to make space.`} />, <>{again}{see()}</>);
-  if (closed) return page(<Empty art="waiting" title="Adding is off" text={trip.isOwner ? "Turn on “Friends can add” in Options." : `${maker} closed this album. You can still look and save.`} />, see(""));
+  if (full) return page(<Empty who="mountain" title={trip.isOwner ? "Your Drive is full" : `${maker}’s Drive is full`} text={trip.isOwner ? "Your photos are still on your phone. Make space in Google Drive." : `Your photos are still on your phone. Ask ${maker} to make space.`} />, <>{again}{see()}</>);
+  if (closed) return page(<Empty who="cloud" title="Adding is off" text={trip.isOwner ? "Turn on “Friends can add” in Options." : `${maker} closed this album. You can still look and save.`} />, see(""));
   if (bad.length) {
     return page(
-      <Empty art="looking" title={`${photoCount(bad.length)} not sent`} text="They are still on your phone."><ul className="small" style={{ maxWidth: 342 }}>{bad.slice(0, 4).map((i) => <li key={i.id}><span className="strong">{i.name}</span>: {i.error}</li>)}</ul></Empty>, <>{again}{see()}</>
+      <Empty who="mountain" title={`${photoCount(bad.length)} not sent`} text="They are still on your phone."><ul className="small" style={{ maxWidth: 342 }}>{bad.slice(0, 4).map((i) => <li key={i.id}><span className="strong">{i.name}</span>: {i.error}</li>)}</ul></Empty>, <>{again}{see()}</>
     );
   }
   return page(
-    <Empty art="jumping" title={sentWords(items)} text={stats.saved > 1e6 ? `You saved ${formatBytes(stats.saved)} of mobile data.` : null} />, <>{see("")}{more}</>
+    <Empty who="sun" title={sentWords(items)} text={stats.saved > 1e6 ? `You saved ${formatBytes(stats.saved)} of mobile data.` : null} />, <>{see("")}{more}</>
   );
 }

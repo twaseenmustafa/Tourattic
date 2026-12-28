@@ -11,7 +11,7 @@ export function formatBytes(n) {
   const units = ["B", "KB", "MB", "GB", "TB"];
   const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
   const v = n / 1024 ** i;
-  return `${v >= 100 || i < 2 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+  return `${v >= 100 || i < 2 ? Math.round(v) : v.toFixed(1)}\u00a0${units[i]}`;
 }
 
 // Photo times are kept as "UTC" wall-clock time, see tripLogic.
@@ -30,7 +30,9 @@ export const countOf = (list) => { const videos = list.filter(isVideo).length; r
 export async function api(url, { method = "GET", body } = {}) {
   let r;
   try {
-    r = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body && JSON.stringify(body) });
+    const early = method === "GET" && window.early?.[url];
+    if (early) delete window.early[url];
+    r = await (early || fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body && JSON.stringify(body) }));
   } catch {
     throw new Error("No internet. Try again when you are online.");
   }
@@ -41,6 +43,8 @@ export async function api(url, { method = "GET", body } = {}) {
 
 // What a page asked for last time. It shows that at once when people come back, and the fresh answer takes its place.
 // at: when it was asked, so an older answer that comes late never wins.
+/** Starts asking while the page itself is still arriving. (Safari asks a second time after a preload.) */
+export const Early = ({ url }) => <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: `(window.early||={})[${JSON.stringify(url)}]=fetch(${JSON.stringify(url)})` }} />;
 const kept = new Map();
 const asking = new Map();
 export function ask(url, fresh) {

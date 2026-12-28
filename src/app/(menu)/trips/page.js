@@ -1,8 +1,7 @@
 "use client";
 import { useEffect } from "react";
-import { preload } from "react-dom";
 import { Plus, Share2 } from "lucide-react";
-import { Empty, useKept, useLayer } from "../../ui";
+import { Early, Empty, useKept, useLayer } from "../../ui";
 import { Memory } from "../../album";
 import { ShareTrip } from "../../ticket";
 import MakeTrip from "../../make";
@@ -25,7 +24,6 @@ function memoryOf(trips) {
 
 export default function Trips() {
   const me = useMe();
-  preload("/api/trips", { as: "fetch", crossOrigin: "anonymous" });
   const { data, error, load } = useKept("/api/trips");
   const trips = data?.trips;
   const [layer, open, close] = useLayer();
@@ -47,6 +45,7 @@ export default function Trips() {
   const Make = <button className="btn low" onClick={make}><Plus size={22} aria-hidden="true" />Make a trip</button>;
   return (
     <>
+      <Early url="/api/trips" />
       <header className="page-title"><h1>Trips</h1>{trips?.length > 0 && Make}</header>
       {me?.reconnect && <div className="space-card" role="status"><p><span className="strong">Google Drive is not connected.</span> Sign in again, so friends can add photos and videos.</p><a className="btn low" href="/api/auth/google/start" style={{ alignSelf: "flex-start" }}>Sign in again</a></div>}
       {error && !trips ? <Empty who="mountain" title="Your trips did not open" text={error}><button className="btn" onClick={load}>Try again</button></Empty>

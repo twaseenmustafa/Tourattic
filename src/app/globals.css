@@ -135,6 +135,7 @@ a { color: var(--primary); }
 .mid .words { display: flex; flex-direction: column; gap: 8px; max-width: 342px; }
 .mid .words p { text-wrap: balance; }
 .app .mid { min-height: 60dvh; }
+@media (max-height: 640px) { .mid { gap: 16px; padding: 12px 24px; } .mid .crew.one { width: min(260px, 26svh); } .mid > .ring { width: 160px; height: 160px; } .mid .sent > :nth-child(n + 5) { display: none; } } /* the button below stays on the screen */
 .low-part { width: 100%; max-width: 460px; margin: 0 auto; padding: 0 16px var(--bottom); display: flex; flex-direction: column; gap: 12px; }
 .top { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 16px; }
 
@@ -457,14 +458,16 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
   .hero h1 { font-size: min(clamp(60px, 5.5vw, 80px), var(--fit, 99px)); }
   .hero .inner { grid-template-columns: minmax(0, 1fr) auto; row-gap: 24px; }
   .own .hero h1 { font-size: min(52px, var(--fit, 99px)); }
-  .hero .do { grid-area: 2 / 1; align-self: start; flex-direction: row; }
-  .hero .days { grid-area: 1 / 2 / 3 / 3; max-width: 52vw; align-self: center; }
   .day-part { grid-template-columns: 232px minmax(0, 1fr); }
   .photos:not(.small) { --h: 200px; }
   .day-title h2 { font-size: 36px; }
 }
-/* Beside the menu an album is narrower: the day cards go under the name until there is room next to it. */
-@media (min-width: 900px) and (max-width: 1399px) {
+/* Day cards beside the name: only when both buttons fit next to them. An album beside the menu is narrower. */
+@media (min-width: 1300px) {
+  .hero .do { grid-area: 2 / 1; align-self: start; flex-direction: row; }
+  .hero .days { grid-area: 1 / 2 / 3 / 3; max-width: 52vw; align-self: center; }
+}
+@media (min-width: 900px) and (max-width: 1519px) {
   .own .hero .do { grid-area: auto; align-self: end; flex-direction: row-reverse; }
   .own .hero .days { grid-area: auto; grid-column: 1 / -1; max-width: none; }
 }
@@ -479,6 +482,7 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 .going .ring circle { stroke-width: 3; }
 .going > svg { color: var(--muted); }
 body:has(.going) .toast { bottom: calc(var(--bottom) + 156px); }
+@media (max-width: 899px) { body:has(.going) :is(.app > main, .album) { padding-bottom: 76px; } } /* the last photos stay free of the pill */
 @media (hover: hover) { .going:hover { background: #f1f4f6; } }
 @media (min-width: 900px) { .going { left: auto; right: 32px; bottom: 32px; } }
 .ring { position: relative; width: 220px; height: 220px; }
@@ -487,7 +491,7 @@ body:has(.going) .toast { bottom: calc(var(--bottom) + 156px); }
 .ring circle + circle { stroke: var(--primary); stroke-linecap: round; transition: stroke-dashoffset 500ms var(--ease); }
 .ring div { position: absolute; inset: 0; display: grid; place-content: center; gap: 4px; }
 .ring .slab { font-size: 72px; font-weight: 300; line-height: 1; }
-.sent { display: grid; grid-template-columns: repeat(4, 80px); gap: 8px; }
+.sent { display: grid; grid-template-columns: repeat(4, minmax(0, 80px)); gap: 8px; max-width: 100%; }
 .sent > div { position: relative; height: 80px; border-radius: 8px; overflow: hidden; background: var(--fold); }
 .sent .ph { width: 100%; height: 100%; display: grid; place-items: center; color: var(--muted); }
 .sent img { width: 100%; height: 100%; object-fit: cover; }
@@ -532,9 +536,10 @@ body:has(.going) .toast { bottom: calc(var(--bottom) + 156px); }
 .facts-card dt { font-size: 16px; color: var(--night-muted); flex: none; }
 .facts-card dd { font-weight: 600; display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; text-align: right; }
 .facts-card .file { gap: 0; white-space: pre; } /* a long name gets dots in the middle: its number and ending stay in view */
-/* The dark shade belongs to the details, so both move as one. */
-.details { position: absolute; z-index: 2; inset: auto 0 0; padding: 150px 16px calc(var(--bottom) + 168px); display: flex; flex-direction: column; gap: 16px; pointer-events: none; background: linear-gradient(transparent, rgb(22 25 28 / 74%) 150px, var(--night) 260px); view-transition-name: details; transform: translate3d(0, calc((1 - var(--p)) * 100%), 0); transition: transform var(--move), opacity 200ms, visibility 0s; }
-.viewer:not(.open, .held) .details { visibility: hidden; transition: transform var(--move), opacity 200ms, visibility 0s 420ms; }
+/* The dark shade belongs to the details, so both move as one.
+   Closed, one see-through pixel stays on the screen: so it is drawn already when somebody opens it, and the first time is as smooth as the next. */
+.details { position: absolute; z-index: 2; inset: auto 0 0; padding: 150px 16px calc(var(--bottom) + 168px); display: flex; flex-direction: column; gap: 16px; pointer-events: none; background: linear-gradient(transparent, rgb(22 25 28 / 74%) 150px, var(--night) 260px); transform: translate3d(0, calc((1 - var(--p)) * (100% - 1px)), 0); transition: transform var(--move), opacity 200ms; }
+.viewer.open .details { view-transition-name: details; }
 /* The buttons stand on a dark base, and the details rise from behind it. */
 .viewer::after { content: ""; position: absolute; z-index: 2; inset: auto 0 0; height: calc(var(--bottom) + 168px); background: linear-gradient(transparent, var(--night) 14px); pointer-events: none; transition: opacity 200ms; }
 .viewer.zoomed::after { opacity: 0; }
@@ -562,7 +567,7 @@ body:has(.going) .toast { bottom: calc(var(--bottom) + 156px); }
   .viewer::after { content: none; }
   .film { inset: auto 0 24px; width: 560px; max-width: calc(100% - 848px); margin: 0 auto; }
   .actions { left: auto; right: 32px; width: 360px; bottom: 24px; }
-  .details { inset: 0 0 0 auto; width: 620px; padding: 120px 32px 32px 180px; pointer-events: auto; background: linear-gradient(90deg, transparent, var(--night) 30%); transform: translate3d(calc((1 - var(--p)) * 100%), 0, 0); }
+  .details { inset: 0 0 0 auto; width: 620px; padding: 120px 32px 32px 180px; pointer-events: auto; background: linear-gradient(90deg, transparent, var(--night) 30%); transform: translate3d(calc((1 - var(--p)) * (100% - 1px)), 0, 0); }
 }
 /* A phone on its side: the photo takes the whole height, the buttons stand on the right */
 @media (max-height: 500px) and (orientation: landscape) {
@@ -574,7 +579,7 @@ body:has(.going) .toast { bottom: calc(var(--bottom) + 156px); }
   .viewer .back { left: 16px; top: 16px; }
   .viewer .info-btn { left: auto; right: 16px; top: 16px; bottom: auto; }
   .viewer .actions { left: auto; right: 16px; bottom: 16px; width: 84px; height: 232px; flex-direction: column; padding: 12px 0; }
-  .details { inset: 0 0 0 auto; width: 448px; padding: 16px 140px 16px 16px; overflow: auto; overscroll-behavior: contain; pointer-events: auto; background: var(--night); transform: translate3d(calc((1 - var(--p)) * 100%), 0, 0); }
+  .details { inset: 0 0 0 auto; width: 448px; padding: 16px 140px 16px 16px; overflow: auto; overscroll-behavior: contain; pointer-events: auto; background: var(--night); transform: translate3d(calc((1 - var(--p)) * (100% - 1px)), 0, 0); }
   .details h2 { font-size: 32px; }
 }
 

@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
-import { preload } from "react-dom";
 import { tripByCode, tripCard } from "@/app/lib/server/trips";
+import { Early } from "@/app/ui";
 import TripPage from "./trip";
 
 // What a chat shows under the link.
@@ -20,6 +20,6 @@ export default async function Page({ params, searchParams }) {
   const joins = trip && !trip.member && trip.signedIn && (trip.isOwner || (await searchParams).google);
   // The album page asks for this list first thing. Asking with the page itself saves the time to start the page.
   // Only when the address itself is opened: inside the app the page has its own, fresher way.
-  if (asked.get("sec-fetch-dest") === "document" && trip && !joins && (trip.member || trip.isOwner)) preload(`/api/t/${code}/media`, { as: "fetch", crossOrigin: "anonymous" });
-  return <TripPage code={code} given={joins ? null : trip} />;
+  const early = asked.get("sec-fetch-dest") === "document" && trip && !joins && (trip.member || trip.isOwner);
+  return <>{early && <Early url={`/api/t/${code}/media`} />}<TripPage code={code} given={joins ? null : trip} /></>;
 }

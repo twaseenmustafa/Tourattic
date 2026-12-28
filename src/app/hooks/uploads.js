@@ -20,11 +20,22 @@ async function api(url, body) {
   return data;
 }
 
-// Makes files smaller on the phone, uploads them straight to the owner's Drive, records them on the server. item.code: the trip.
+// item.code: the trip. When the trip got a new link while the server was answering, the same question goes to the new one.
+async function tripApi(item, path, body) {
+  const { code } = item;
+  try {
+    return await api(`/api/t/${code}/${path}`, body);
+  } catch (err) {
+    if (item.code !== code) return tripApi(item, path, body);
+    throw err;
+  }
+}
+
+// Makes files smaller on the phone, uploads them straight to the owner's Drive, records them on the server.
 const makeQueue = ({ onChange, cover = false }) => createUploadQueue({
   preparing: photoLanes(),
   transport: {
-    createSession: async (item) => (await api(`/api/t/${item.code}/uploads`, { name: item.blob.name || item.file.name, mimeType: mediaType(item.blob) || mediaType(item.file), size: item.blob.size })).url,
+    createSession: async (item) => (await tripApi(item, "uploads", { name: item.blob.name || item.file.name, mimeType: mediaType(item.blob) || mediaType(item.file), size: item.blob.size })).url,
     putChunk: async (...chunk) => {
       const r = await putChunk(...chunk);
       const reason = r.status === 403 && r.body?.error?.errors?.[0]?.reason;
@@ -40,7 +51,7 @@ const makeQueue = ({ onChange, cover = false }) => createUploadQueue({
     return { blob, meta };
   },
   onFinalize: async (item, result) => {
-    const { media } = await api(`/api/t/${item.code}/media`, { fileId: result?.id, originalBytes: item.file.size, exifTime: item.meta.exifTime, localTime: localNaive(item.file.lastModified), width: item.meta.width, height: item.meta.height, ...(cover && { cover }) });
+    const { media } = await tripApi(item, "media", { fileId: result?.id, originalBytes: item.file.size, exifTime: item.meta.exifTime, localTime: localNaive(item.file.lastModified), width: item.meta.width, height: item.meta.height, ...(cover && { cover }) });
     item.row = { ...media, ...tileOf(item), code: item.code, at: Date.now() };
     looks.set(media.id, tileOf(item));
   },
@@ -100,7 +111,9 @@ export function clearSent(more) {
 }
 // The maker made a new link for the trip: files still on their way must use it.
 export function moveUploads(from, to) {
-  if (queue) for (const x of [...before, ...queue.items.flatMap((i) => [i, i.coming, i.row])]) if (x?.code === from) x.code = to;
+  const refused = queue?.items.filter((i) => i.code === from && i.status === "error") || []; // some already knocked at the old link
+  if (queue) for (const x of [...before, ...queue.items.flatMap((i) => [i, i.trip, i.coming, i.row])]) if (x?.code === from) x.code = to;
+  refused.forEach((i) => queue.retry(i.id));
   redo();
 }
 // A page that needs only one fact asks for that one, and is not drawn again with every step of the ring.

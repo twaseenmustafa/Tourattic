@@ -1,7 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { preload } from "react-dom";
-import { Empty, api, ask, lastAnswer, longDay, useAgain, weekday } from "../../ui";
+import { Early, Empty, api, ask, lastAnswer, longDay, useAgain, weekday } from "../../ui";
 import { DayPart, Viewer, usePhotoLayer, usePhotoSize } from "../../album";
 import { withLook } from "../../hooks/uploads";
 import { dayKey } from "../../utils/tripLogic";
@@ -11,7 +10,6 @@ const FIRST = "/api/photos?from=0";
 
 // Everything from every trip, newest first.
 export default function Photos() {
-  preload(FIRST, { as: "fetch", crossOrigin: "anonymous" });
   const [{ media, more }, setShown] = useState(() => (before ||= lastAnswer(FIRST).data) || { media: null, more: false });
   const [error, setError] = useState(null);
   const [size, pinch, Zoom] = usePhotoSize();
@@ -56,6 +54,7 @@ export default function Photos() {
 
   return (
     <>
+      <Early url={FIRST} />
       <header className="page-title"><h1>Photos & videos</h1>{media?.length > 0 && <span className="only-wide">{Zoom}</span>}</header>
       {!media ? (
         error ? <Empty who="mountain" title="This page did not open" text={error}><button className="btn" onClick={() => load(0)}>Try again</button></Empty>

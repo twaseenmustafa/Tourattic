@@ -1,14 +1,13 @@
 "use client";
-import { preload } from "react-dom";
-import { Empty, Person, useKept } from "../../ui";
+import { Early, Empty, Person, useKept } from "../../ui";
 import { TripBones, TripCard } from "../card";
 
 export default function Shared() {
-  preload("/api/shared", { as: "fetch", crossOrigin: "anonymous" });
   const { data, error, load } = useKept("/api/shared");
   const trips = data?.trips;
   return (
     <>
+      <Early url="/api/shared" />
       <header className="page-title"><h1>Shared</h1></header>
       {trips ? (
         trips.length ? <div className="trips">{trips.map((t, i) => <TripCard key={t.id} trip={t} text={`From ${t.from || "a friend"}`}><Person name={t.from} i={i} /></TripCard>)}</div>

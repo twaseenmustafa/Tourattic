@@ -40,7 +40,8 @@ function lane(make, wait) {
   });
 }
 
-const inPage = ({ file, heic }) => import("./photoConvert").then((m) => m.convertPhoto(file, heic)).catch((err) => ({ reason: String(err) }));
+// iPhones before iOS 16.4. The pause lets the page move between two photos.
+const inPage = ({ file, heic }) => new Promise((r) => setTimeout(r, 80)).then(() => import("./photoConvert")).then((m) => m.convertPhoto(file, heic)).catch((err) => ({ reason: String(err) }));
 const photoWorker = () => new Worker(new URL("../workers/photo.worker.js", import.meta.url), { type: "module" });
 const videoWorker = () => new Worker(new URL("../workers/video.worker.js", import.meta.url), { type: "module" });
 const lanes = { photo: [], video: [] };

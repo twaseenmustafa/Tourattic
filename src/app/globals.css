@@ -482,7 +482,7 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 .going .ring circle { stroke-width: 3; }
 .going > svg { color: var(--muted); }
 body:has(.going) .toast { bottom: calc(var(--bottom) + 156px); }
-@media (max-width: 899px) { body:has(.going) :is(.app > main, .album) { padding-bottom: 76px; } } /* the last photos stay free of the pill */
+@media (max-width: 899px) { body:has(.going) .app > main:not(:has(.album)) { padding-bottom: 76px; } } /* the last photos stay free of the pill */
 @media (hover: hover) { .going:hover { background: #f1f4f6; } }
 @media (min-width: 900px) { .going { left: auto; right: 32px; bottom: 32px; } }
 .ring { position: relative; width: 220px; height: 220px; }

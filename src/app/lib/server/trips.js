@@ -73,6 +73,8 @@ export function text(v, { min = 1, max = 80, field = "value" } = {}) {
   if (s.length < min || s.length > max) throw new HttpError(400, `${field} must be ${min}–${max} characters.`);
   return s;
 }
+/** The name a Google account has in a trip. */
+export const accountName = (owner) => owner.name?.slice(0, 40).toWellFormed().trim() || "Friend";
 export const optionalDate = (v, field) => {
   if (v == null || v === "") return null;
   const d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(v) : null;

@@ -32,7 +32,7 @@ async function tripApi(item, path, body) {
 }
 
 // Makes files smaller on the phone, uploads them straight to the owner's Drive, records them on the server.
-const makeQueue = ({ onChange, cover = false }) => createUploadQueue({
+const makeQueue = ({ onChange }) => createUploadQueue({
   preparing: photoLanes(),
   transport: {
     createSession: async (item) => (await tripApi(item, "uploads", { name: item.blob.name || item.file.name, mimeType: mediaType(item.blob) || mediaType(item.file), size: item.blob.size })).url,
@@ -51,7 +51,7 @@ const makeQueue = ({ onChange, cover = false }) => createUploadQueue({
     return { blob, meta };
   },
   onFinalize: async (item, result) => {
-    const { media } = await tripApi(item, "media", { fileId: result?.id, originalBytes: item.file.size, exifTime: item.meta.exifTime, localTime: localNaive(item.file.lastModified), width: item.meta.width, height: item.meta.height, ...(cover && { cover }) });
+    const { media } = await tripApi(item, "media", { fileId: result?.id, originalBytes: item.file.size, exifTime: item.meta.exifTime, localTime: localNaive(item.file.lastModified), width: item.meta.width, height: item.meta.height, ...(item.cover && { cover: true }) });
     item.row = { ...media, ...tileOf(item), code: item.code, at: Date.now() };
     looks.set(media.id, tileOf(item));
   },
@@ -97,11 +97,11 @@ function stayAwake(on) {
   else lock?.release().catch(() => {});
 }
 
-// trip: { code, name, maker, isOwner }
-export function sendFiles(files, trip) {
+// trip: { code, name, maker, isOwner }. cover: the photo also goes on the ticket.
+export function sendFiles(files, trip, cover) {
   queue ||= makeQueue({ onChange: follow });
   if (!state.busy) clearSent(); // a new round counts from zero
-  queue.add(files, { code: trip.code, trip });
+  queue.add(files, { code: trip.code, trip, cover });
 }
 export const retryFailed = () => queue.items.filter((i) => i.status === "error").forEach((i) => queue.retry(i.id));
 export function clearSent(more) {
@@ -163,6 +163,6 @@ export const useArrived = (code) => useSyncExternalStore(listen, () => arrived.g
 export function useCoverUpload(code) {
   const [item, setItem] = useState(null);
   const own = useRef(null);
-  useEffect(() => { own.current = makeQueue({ cover: true, onChange: ([i]) => setItem({ status: i.status, error: i.error }) }); }, []);
-  return [item, (file) => own.current.add([file], { code })];
+  useEffect(() => { own.current = makeQueue({ onChange: ([i]) => setItem({ status: i.status, error: i.error }) }); }, []);
+  return [item, (file) => own.current.add([file], { code, cover: true })];
 }

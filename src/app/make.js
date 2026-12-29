@@ -2,8 +2,8 @@
 // Make a trip: one question at a time, while the ticket fills in. Full page on a phone, a window on a computer.
 import { useState } from "react";
 import { ChevronLeft, ChevronRight, Mountain, X } from "lucide-react";
-import { Layer, api, longDay } from "./ui";
-import { CoverUpload, Looks, Ticket, TinyTicket, lookStyle } from "./ticket";
+import { Layer, longDay } from "./ui";
+import { Looks, Ticket, TinyTicket, lookStyle } from "./ticket";
 
 const iso = (y, m, d) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
 
@@ -41,52 +41,32 @@ function Month({ from, to, onPick }) {
   );
 }
 
-export default function MakeTrip({ from, onClose, onMade }) {
-  const [step, setStep] = useState(1);
+// draft: the answers from a moment ago, when the trip could not be made.
+export default function MakeTrip({ from, draft, error, onClose, onMake }) {
+  const [step, setStep] = useState(draft ? 4 : 1);
   const [back, setBack] = useState(false);
-  const [t, setT] = useState({ name: "", startsOn: null, endsOn: null, look: "hills" });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const [made, setMade] = useState(null); // the trip once it exists: trying again only sends the photo again
-  const [sending, setSending] = useState(false);
+  const [t, setT] = useState(draft || { name: "", startsOn: null, endsOn: null, look: "hills" });
   const set = (more) => setT((old) => ({ ...old, ...more }));
   const name = t.name.trim();
-  const go = (n) => { setError(null); setBack(n < step); setStep(n); };
+  const go = (n) => { setBack(n < step); setStep(n); };
   // The small ticket shows an answer only after its question. A secret code is set later, in Options.
   const ticket = { ...t, name, from, look: step > 2 ? t.look : null };
 
-  async function next(e) {
+  function next(e) {
     e.preventDefault();
-    if (step < 4) return (step !== 1 || name) && go(step + 1);
-    setBusy(true);
-    setError(null);
-    try {
-      const trip = made || (await api("/api/trips", { method: "POST", body: { name, startsOn: t.startsOn, endsOn: t.endsOn, look: t.look === "photo" ? "hills" : t.look } })).trip;
-      setMade(trip);
-      // The photo goes to Drive here, in view: leaving the page before it is sent would lose it.
-      if (t.look === "photo") return setSending(true);
-      onMade(trip, null);
-    } catch (err) {
-      setError(err.message);
-      setBusy(false);
-    }
+    if (step === 4) onMake({ ...t, name });
+    else if (step !== 1 || name) go(step + 1);
   }
-  const sent = (problem) => {
-    setSending(false);
-    if (!problem) return onMade(made, { look: "photo", photo: t.photo });
-    setBusy(false);
-    setError(`Your trip is made, but the photo was not saved. ${problem}`);
-  };
 
   const Back = (
-    <button type="button" className="btn s low" disabled={busy || Boolean(made)} onClick={() => (step === 1 ? onClose() : go(step - 1))}>
+    <button type="button" className="btn s low" onClick={() => (step === 1 ? onClose() : go(step - 1))}>
       {step === 1 ? <X size={22} aria-hidden="true" /> : <ChevronLeft size={22} aria-hidden="true" />}{step === 1 ? "Cancel" : "Back"}
     </button>
   );
   const skip = step === 2 && !t.startsOn;
   const Next = (
-    <button className={`btn wide ${skip ? "s" : ""}`} disabled={busy || (step === 1 && !name)}>
-      {sending ? "Saving your photo…" : busy ? "Making your trip…" : step === 4 ? (made ? "Try again" : "Make a trip") : skip ? "Skip" : "Continue"}
+    <button className={`btn wide ${skip ? "s" : ""}`} disabled={step === 1 && !name}>
+      {step === 4 ? (error ? "Try again" : "Make a trip") : skip ? "Skip" : "Continue"}
     </button>
   );
 
@@ -124,9 +104,7 @@ export default function MakeTrip({ from, onClose, onMade }) {
                 </>
               )}
             </div>
-            {error && <p className="error" role="alert">{error}</p>}
-            {error && made && <button type="button" className="btn s low" onClick={() => onMade(made, null)}>Go on without the photo</button>}
-            {sending && <CoverUpload code={made.code} file={t.file} onDone={sent} />}
+            {error && step === 4 && <p className="error" role="alert">{error}</p>}
           </div>
           <div className="end-row"><span className="only-wide" style={{ display: "contents" }}>{Back}</span>{Next}</div>
           <div className={`side ${step > 2 ? "look" : ""}`}>{step > 2 ? <Ticket trip={ticket} /> : <TinyTicket trip={ticket} />}</div>

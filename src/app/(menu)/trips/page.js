@@ -1,11 +1,12 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Share2 } from "lucide-react";
-import { Early, Empty, useKept, useLayer } from "../../ui";
+import { Early, Empty, api, useKept, useLayer } from "../../ui";
 import { Memory } from "../../album";
 import { ShareTrip } from "../../ticket";
 import MakeTrip from "../../make";
 import { useMe } from "../../menu";
+import { sendFiles } from "../../hooks/uploads";
 import { TripCard, TripBones } from "../card";
 
 const friends = (t) => t.members.filter((m) => !m.isMaker).length;
@@ -42,6 +43,22 @@ export default function Trips() {
     open({ kind: "make" });
   }, [me]);
 
+  // The ticket opens at once and gets its link a second later. The photo goes with the site's other files, so nobody waits for it.
+  const [made, setMade] = useState({});
+  async function create(draft) {
+    open({ kind: "share", trip: draft });
+    const { name, startsOn, endsOn, look, file } = draft;
+    const photo = look === "photo";
+    try {
+      const { trip } = await api("/api/trips", { method: "POST", body: { name, startsOn, endsOn, look: photo ? "hills" : look } });
+      if (photo) sendFiles([file], { code: trip.code, name, maker: "You", isOwner: true }, true);
+      setMade({ draft, trip: { ...trip, look, photo: draft.photo } });
+    } catch (err) {
+      if (location.pathname === "/trips") open({ kind: "make", draft, error: err.message });
+    }
+    load();
+  }
+
   const Make = <button className="btn low" onClick={make}><Plus size={22} aria-hidden="true" />Make a trip</button>;
   return (
     <>
@@ -62,12 +79,9 @@ export default function Trips() {
         )}
 
       {layer?.kind === "make" && (
-        <MakeTrip from={me?.name?.split(" ")[0]} onClose={() => { close(); load(); }} onMade={(trip, own) => {
-          open({ kind: "share", trip: { ...trip, ...own } });
-          load();
-        }} />
+        <MakeTrip from={me?.name?.split(" ")[0]} draft={layer.draft} error={layer.error} onClose={close} onMake={create} />
       )}
-      {layer?.kind === "share" && <ShareTrip trip={{ ...layer.trip, from: me?.name?.split(" ")[0] }} onClose={close} />}
+      {layer?.kind === "share" && <ShareTrip trip={{ ...(layer.trip === made.draft ? made.trip : layer.trip), from: me?.name?.split(" ")[0] }} onClose={close} />}
       {layer?.kind === "memory" && <Memory trip={layer.trip} years={layer.years} onClose={close} />}
     </>
   );

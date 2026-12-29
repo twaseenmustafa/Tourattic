@@ -98,6 +98,7 @@ export function CoverUpload({ code, file, onDone }) {
 export function ShareTrip({ trip, onClose, children }) {
   const [toast, say] = useToast();
   const [copied, setCopied] = useState(false);
+  const ready = Boolean(trip.inviteUrl); // a new trip shows its ticket first, and its link a moment later
   const text = `Add your photos and videos from "${trip.name}" here: ${trip.inviteUrl}`;
   async function copy() {
     try {
@@ -120,10 +121,10 @@ export function ShareTrip({ trip, onClose, children }) {
           <div className="place"><Ticket trip={trip} /></div>
           <div className="words"><h2>Send this to your friends</h2><p>They open it, join, and add photos and videos.</p></div>
           <div className="low-part">
-            <button className="btn w wide" data-focus onClick={copy}>{copied ? <Check size={22} aria-hidden="true" /> : <Copy size={22} aria-hidden="true" />}<span aria-live="polite">{copied ? "Link copied" : "Copy link"}</span></button>
+            <button className="btn w wide" data-focus={ready || undefined} disabled={!ready} onClick={copy}>{copied ? <Check size={22} aria-hidden="true" /> : <Copy size={22} aria-hidden="true" />}<span aria-live="polite">{copied ? "Link copied" : "Copy link"}</span></button>
             <div className="two">
-              <a className="btn n" href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer"><MessageCircle size={22} aria-hidden="true" />WhatsApp</a>
-              <button className="btn n" onClick={other}><Share2 size={22} aria-hidden="true" />Other apps</button>
+              <a className="btn n" aria-disabled={!ready} href={ready ? `https://wa.me/?text=${encodeURIComponent(text)}` : undefined} target="_blank" rel="noopener noreferrer"><MessageCircle size={22} aria-hidden="true" />WhatsApp</a>
+              <button className="btn n" disabled={!ready} onClick={other}><Share2 size={22} aria-hidden="true" />Other apps</button>
             </div>
             <button className="btn n wide only-wide" onClick={onClose}><Check size={22} aria-hidden="true" />Done</button>
           </div>

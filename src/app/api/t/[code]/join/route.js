@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db, logActivity, must } from "@/app/lib/server/db";
 import { verifyPin } from "@/app/lib/server/crypto";
-import { HttpError, clientIp, hasPass, rateLimit, readBody, route, setGuest, setPass, text, tripByCode, tripExpired, viewer } from "@/app/lib/server/trips";
+import { HttpError, accountName, clientIp, hasPass, rateLimit, readBody, route, setGuest, setPass, text, tripByCode, tripExpired, viewer } from "@/app/lib/server/trips";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,7 @@ export const POST = route(async (req, { params }) => {
   const google = body.google === true;
   if (google && !v.accountId) throw new HttpError(401, "Please sign in.");
   let name = null;
-  if (google) name = (await must(db().from("owners").select("name").eq("id", v.accountId).single())).name?.slice(0, 40).toWellFormed().trim() || "Friend";
+  if (google) name = accountName(await must(db().from("owners").select("name").eq("id", v.accountId).single()));
   else if (body.check !== true) name = text(body.name, { max: 40, field: "Your name" });
   const { isOwner } = v;
   const memberId = body.newPerson === true ? null : v.memberId; // "Not you?" on a shared phone: a new member, same access

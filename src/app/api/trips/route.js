@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { after } from "next/server";
 import { db, logActivity, must } from "@/app/lib/server/db";
 import { hashPin } from "@/app/lib/server/crypto";
-import { HttpError, createFolder, json, lookValue, newInviteCode, optionalDate, pinValue, rateLimit, readBody, requireOwner, rootFolder, route, shareOrigin, text } from "@/app/lib/server/trips";
+import { HttpError, accountName, createFolder, json, lookValue, newInviteCode, optionalDate, pinValue, rateLimit, readBody, requireOwner, rootFolder, route, shareOrigin, text } from "@/app/lib/server/trips";
 
 export const dynamic = "force-dynamic";
 
@@ -82,15 +83,23 @@ export const POST = route(async (req) => {
   const pin = pinValue(body.pin);
   const look = lookValue(body.look ?? "hills");
 
-  await rateLimit(`trips:${ownerId}`, 100, 3600, { message: "That is a lot of trips. Please wait an hour." });
+  // Side by side, as somebody is waiting. The folder comes after the limit, so a refused trip leaves nothing in Drive.
+  const [root, owner] = await Promise.all([
+    rootFolder(ownerId),
+    must(db().from("owners").select("name").eq("id", ownerId).single()),
+    rateLimit(`trips:${ownerId}`, 100, 3600, { message: "That is a lot of trips. Please wait an hour." }),
+  ]);
   const id = randomUUID();
-  const folderId = await createFolder(ownerId, name, await rootFolder(ownerId), { tvTrip: id });
+  const folderId = await createFolder(ownerId, name, root, { tvTrip: id });
   const row = { id, owner_id: ownerId, name, starts_on: startsOn, ends_on: endsOn, drive_folder_id: folderId, look, pin_hash: pin && (await hashPin(pin)) };
 
   for (let i = 0; i < 3; i++) {
     const { data, error } = await db().from("trips").insert({ ...row, invite_code: newInviteCode() }).select(FIELDS).single();
     if (!error) {
-      await logActivity("trip_created", { owner_id: ownerId, trip_id: id, detail: { name } });
+      after(() => logActivity("trip_created", { owner_id: ownerId, trip_id: id, detail: { name } }));
+      // The maker is in their own trip from the start, so the ticket photo can be sent at once.
+      const joined = await db().from("members").insert({ trip_id: id, display_name: accountName(owner), owner_id: ownerId });
+      if (joined.error) console.error("maker did not join:", joined.error.message); // the album page joins them later
       return json({ trip: shape(data) }, 201);
     }
     if (error.code !== "23505") throw error; // retry only an invite-code collision

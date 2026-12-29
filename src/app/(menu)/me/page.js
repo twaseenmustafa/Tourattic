@@ -20,7 +20,10 @@ export default function Me() {
   const videos = (trips || []).reduce((n, t) => n + t.videos, 0);
   const photos = (trips || []).reduce((n, t) => n + t.files, 0) - videos;
   const friends = new Set((trips || []).flatMap((t) => t.members.filter((m) => !m.isMaker).map((m) => m.name.trim().toLowerCase()))).size;
-  const signOut = () => api("/api/auth/logout", { method: "POST" }).then(() => location.assign("/"), (err) => setError(err.message));
+  const signOut = () => api("/api/auth/logout", { method: "POST" }).then(async () => {
+    await globalThis.caches?.delete("photos").catch(() => {}); // opened photos do not stay behind
+    location.assign("/");
+  }, (err) => setError(err.message));
   return (
     <div className="me">
       <header className="page-title"><h1>Me</h1></header>

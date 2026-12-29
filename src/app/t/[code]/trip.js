@@ -13,9 +13,9 @@ import { TripOptions } from "../../options";
 import { FileInput, showSending } from "../../uploads";
 import { forget, moveUploads, useArrived, useUploads, withLook } from "../../hooks/uploads";
 import { albumDays, dateRange } from "../../utils/tripLogic";
-import { planZip, startZip } from "../../utils/zipDownload";
-import { isInApp, isMobile, savesByShare } from "../../utils/device";
-import { download, getFile, shareFiles } from "../../utils/saveFile";
+import { planZip, saveBlob, startZip, worker } from "../../utils/zipDownload";
+import { isApplePhone, isInApp, isMobile, savesByShare } from "../../utils/device";
+import { download, getFiles, shareFiles } from "../../utils/saveFile";
 
 const first = (name) => (name || "Your friend").split(" ")[0];
 const FRIEND_ERRORS = { access_denied: "Google sign-in was stopped. You can try again, or join with only a name." };
@@ -179,6 +179,9 @@ function Album({ code, trip, reload }) {
   const loadOwn = useCallback(() => { if (trip.isOwner) ask("/api/trips", true).then(({ data }) => setOwn(data.trips.find((t) => t.code === code)), () => {}); }, [trip.isOwner, code]);
   useEffect(() => { loadOwn(); }, [loadOwn]);
   useAgain(loadOwn);
+
+  // Made ready while people look around, so saving, stories and films start at once.
+  useEffect(() => { pieces.grant(code); worker().catch(() => {}); }, [code]);
 
   // The server's list, with what this phone has sent or is sending. While a big photo is open nothing moves under it.
   const list = useMemo(() => {
@@ -347,11 +350,19 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
     setBusy(null);
   }
   async function oneByOne() {
-    for (let i = 0; i < target.length; i++) {
-      if (gone.current) return;
+    const fits = (m) => !isApplePhone() && m.bytes <= (phone ? 40e6 : 150e6); // loaded first; a bigger one goes to the browser's downloads while it comes
+    const light = target.filter(fits), list = [...light, ...target.filter((m) => !fits(m))];
+    let files = getFiles(light);
+    for (const [i, m] of list.entries()) {
+      if (gone.current) return files.return();
       setEach(i + 1);
-      download(target[i]);
-      await new Promise((r) => setTimeout(r, 500));
+      try {
+        i < light.length ? saveBlob((await files.next()).value, m.name) : await download(m);
+      } catch {
+        await download(m); // the plain way, and on with the rest
+        files = getFiles(light.slice(i + 1));
+      }
+      await new Promise((r) => setTimeout(r, i < light.length ? 200 : 500));
     }
     if (!gone.current) finish(phone ? "Sent to your Downloads. Your gallery shows them too." : "Sent to your Downloads.");
   }
@@ -359,9 +370,8 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
     setBusy("get");
     try {
       const files = [];
-      const todo = groups[i].entries();
       setGot({ n: 0, of: groups[i].length });
-      await Promise.all(Array.from({ length: 6 }, async () => { for (const [n, m] of todo) { files[n] = await getFile(m); setGot((g) => ({ ...g, n: g.n + 1 })); } }));
+      for await (const f of getFiles(groups[i])) setGot({ n: files.push(f), of: groups[i].length });
       setReady({ i, files });
     } catch {
       say("They did not arrive. Check the internet and try again.");

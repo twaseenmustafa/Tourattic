@@ -584,6 +584,11 @@ body:has(.going) .toast { bottom: calc(var(--bottom) + 156px); }
 }
 
 /* Story of a day */
+/* A new photo comes over the old one, which stays under it until then: no dark gap and never two half-clear photos. */
+.story > .leaf { z-index: -2; max-width: none; margin: 0; padding: 0; background: center / cover no-repeat; opacity: 0; transition: opacity 0s 140ms; }
+.story > .leaf.now { opacity: 1; z-index: -1; transition: opacity 140ms; }
+.leaf img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; user-select: none; -webkit-user-select: none; }
+.leaf img.in { opacity: 1; transition: opacity 140ms; }
 .story > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: fade 900ms var(--ease); }
 .story::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgb(22 25 28 / 80%), transparent 24%), linear-gradient(transparent 38%, rgb(22 25 28 / 62%) 68%, var(--night)); }
 .story > div { position: absolute; z-index: 1; inset: 0; max-width: 560px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 20px calc(var(--bottom) + 20px); display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; }
@@ -599,7 +604,7 @@ body:has(.going) .toast { bottom: calc(var(--bottom) + 156px); }
 .bars b { position: absolute; inset: 0; background: #fff; transform-origin: left; animation: fill 5s linear forwards; }
 @keyframes fill { from { transform: scaleX(0); } }
 .round { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: #fff; background: rgb(14 17 20 / 28%); flex: none; }
-.story-line { font: 300 46px/1.06 var(--slab); letter-spacing: -0.02em; text-wrap: balance; max-width: 11ch; text-shadow: 0 2px 24px rgb(14 17 20 / 40%); animation: line-in 700ms var(--ease); transition: opacity 200ms; }
+.story-line { font: 300 46px/1.06 var(--slab); letter-spacing: -0.02em; text-wrap: balance; max-width: 11ch; text-shadow: 0 2px 24px rgb(14 17 20 / 40%); animation: line-in 320ms var(--ease); transition: opacity 200ms; }
 @keyframes line-in { from { opacity: 0; transform: translateY(14px); } }
 .held .story-top, .held .story-line { opacity: 0; }
 .story-side { display: none; }

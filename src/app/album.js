@@ -7,13 +7,16 @@ import Link from "next/link";
 import { ArrowRight, Check, ChevronLeft, ChevronRight, ChevronUp, Clock, Pause, Download, Image as ImageIcon, Link2, Minus, Play, Plus, Share2, Trash2, X } from "lucide-react";
 import { useZoom } from "./zoom";
 import { isApplePhone, savesByShare } from "./utils/device";
-import { download, getFile, shareFiles } from "./utils/saveFile";
+import { download, getFile, loaded, picture, setRank, shareFiles } from "./utils/saveFile";
+import { film } from "./utils/zipDownload";
 import { Ask, Layer, Person, api, colourOf, firstLetter, fit, formatBytes, glide, isVideo, countOf, longDay, shortDay, useLayer, useToast, weekday } from "./ui";
 
 const shape = (m) => (m.width && m.height ? m.width / m.height : 1);
 // Can this browser show the file itself? Only Apple's can open HEIC, and nobody's opens a raw photo.
 const opens = (m) => /^image\/(jpeg|png|webp|gif|avif)$/.test(m.mime) || (/^image\/hei[cf]$/.test(m.mime) && isApplePhone());
 const url = (m, v) => `/api/t/${m.code}/media/${m.id}${v ? `?v=${v}` : ""}`;
+// The picture of a photo that the page shows already, so something sharp stands there at once.
+const shownNow = (m) => { const img = document.querySelector(`.tile[data-id="${m.id}"] img`); return (img?.naturalWidth && img.currentSrc) || small(m); };
 const small = (m) => m.look || url(m, "thumb"); // m.look: the small picture this phone made when it sent the photo
 
 /* ---------- small photos ---------- */
@@ -178,23 +181,74 @@ export function usePhotoLayer() {
   return { layer, open, close, openPhoto, seen };
 }
 
-// The photo exactly as it is kept, not a smaller copy. Until it has arrived, the picture from the album stands in its place.
-function Shot({ m, now }) {
-  const [copy, setCopy] = useState(() => !opens(m)); // Google's picture of it, for a file this browser cannot open
+// The photo itself, not a smaller copy. Google's picture of it for a file this browser cannot open. most: a bigger file gets Google's picture too.
+const sharp = (m, far, most = Infinity) => (opens(m) && m.bytes <= most ? picture(m, far).then((x) => x.src) : Promise.reject()).catch(() => url(m, "big"));
+
+// A photo: what the page shows already stands there at once, the sharp one comes over it when it is ready to paint.
+function Sharp({ m, far, wait: pause = 200, most, alt = "", onReady }) {
+  const [src, setSrc] = useState(null);
   const [ready, setReady] = useState(false);
-  const [before] = useState(() => { const img = document.querySelector(`.tile[data-id="${m.id}"] img`); return (img?.naturalWidth && img.currentSrc) || small(m); });
-  const show = (e) => { const img = e.currentTarget; img.decode().catch(() => {}).then(() => setReady(true)); };
+  useEffect(() => {
+    let here = true;
+    setRank(m, far);
+    const wait = setTimeout(() => sharp(m, far, most).then((s) => here && setSrc(s)), far ? pause : 0); // the photo on the screen asks first
+    return () => { here = false; clearTimeout(wait); setRank(m, 90); }; // skipped: whatever is on the screen goes before it
+  }, [m.id, far, pause]);
+  const done = () => { setReady(true); onReady?.(m.id); };
+  const show = (e) => { if (src === url(m)) loaded.add(m.id); e.currentTarget.decode().catch(() => {}).then(done); };
+  return src && <img key={src} className={ready ? "in" : ""} src={src} alt={alt} draggable={false} onLoad={show} onError={() => (src === url(m, "big") ? done() : setSrc(url(m, "big")))} />;
+}
+
+function Shot({ m, now, wait, onFull }) {
+  const [before] = useState(() => shownNow(m));
   return (
     <div className="shot" style={{ "--r": shape(m), backgroundImage: `url("${before}")` }}>
-      {isVideo(m) ? now && <Film m={m} />
-        : <img key={copy} className={ready ? "in" : ""} src={url(m, copy ? "big" : "")} alt={`Photo from ${longDay(m.takenAt)}`} draggable={false} onLoad={show} onError={() => setCopy(true)} />}
+      {isVideo(m) ? <Film m={m} now={now} wait={wait} onFull={onFull} /> : <Sharp m={m} far={now ? 0 : 50} wait={wait} alt={`Photo from ${longDay(m.takenAt)}`} />}
     </div>
   );
 }
-function Film({ m }) {
+// The film beside the open one gets its first seconds ready, so it plays at once when people come to it.
+function Film({ m, now, wait: pause, onFull }) {
+  const [src, setSrc] = useState(null);
   const [bad, setBad] = useState(false);
+  const box = useRef(null);
+  const job = useRef(null);
+  const left = useRef(null);
+  useEffect(() => {
+    let gone = false;
+    const wait = setTimeout(() => {
+      job.current ||= film(m).catch(() => null);
+      job.current.then((j) => !gone && setSrc((old) => old || j?.src || url(m))); // never changed under a film that plays
+    }, now ? 0 : Math.max(1500, pause)); // the one on the screen goes first
+    return () => { gone = true; clearTimeout(wait); };
+  }, [m.id, now, pause]);
+  useEffect(() => () => { job.current?.then((j) => j?.end()); job.current = null; }, [m.id]);
+  // The fast way breaks, or nothing new comes for 8 seconds: the plain way, from the same second on.
+  const plain = () => { const v = box.current; left.current = v && { at: v.currentTime, on: !v.paused }; setSrc(url(m)); };
+  const arrived = ({ currentTarget: v }) => { const n = v.buffered.length; if (n && v.buffered.end(n - 1) > v.duration - 0.5) onFull(m.id); };
+  // Play was pressed before anything had come: the browser forgets that when the film gets its address.
+  const early = (e) => { if (e.currentTarget.readyState === 0) left.current ||= { at: 0, on: true }; };
+  const back = (e) => {
+    const l = left.current;
+    left.current = null;
+    if (!l) return;
+    if (l.at) e.currentTarget.currentTime = l.at;
+    if (l.on) e.currentTarget.play().catch(() => {});
+  };
+  useEffect(() => {
+    if (!now || !src || src === url(m)) return;
+    let last;
+    const look = setInterval(() => {
+      const v = box.current;
+      const is = v && `${v.readyState} ${v.currentTime} ${v.buffered.length && v.buffered.end(v.buffered.length - 1)}`;
+      if (v?.networkState === 2 && v.readyState < 3 && is === last) plain();
+      last = is;
+    }, 8000);
+    return () => clearInterval(look);
+  }, [now, src, m.id]);
+  if (!now) return null;
   if (bad) return <p className="no-film">This phone cannot play this video here. Save it to watch it.</p>;
-  return <video src={url(m)} poster={url(m, "big")} controls playsInline preload="metadata" onError={() => setBad(true)} />;
+  return <video ref={box} src={src || undefined} poster={url(m, "big")} controls playsInline preload="auto" onProgress={arrived} onPlay={early} onLoadedMetadata={back} onError={() => (src === url(m) ? setBad(true) : src && plain())} />;
 }
 
 // about(m) → { day, who, i, trip, can }: the words in the details card, and if this person may delete or share it.
@@ -203,6 +257,7 @@ export function Viewer({ list, start, seen, about, onClose, onGone }) {
   const [details, setDetails] = useState(false);
   const [asking, setAsking] = useState(null);
   const [zoomed, setZoomed] = useState(false);
+  const [full, setFull] = useState(null); // the film that has arrived to its end
   const [getting, setGetting] = useState(null); // "save" or "share" while the file is on its way
   const held = useRef(null); // a file that came too late for the first tap: { id, file }
   const [byShare, canShare] = useMemo(() => [savesByShare(), Boolean(navigator.canShare?.({ files: [new File([""], "a.jpg", { type: "image/jpeg" })] }))], []);
@@ -214,6 +269,7 @@ export function Viewer({ list, start, seen, about, onClose, onGone }) {
   const i = Math.min(at, list.length - 1);
   const m = list[i];
   const a = about(m);
+  const calm = isVideo(m) && full !== m.id ? 60_000 : 200; // until a film is all there, its neighbours leave it the line
   const STEP = 58; // one small photo and its gap
   // Only the photos around this one are on the page, each at its own place, so a very big album swipes as smoothly as a small one.
   const near = (n) => list.slice(Math.max(0, i - n), i + n + 1).map((x, k) => [x, Math.max(0, i - n) + k]);
@@ -252,6 +308,12 @@ export function Viewer({ list, start, seen, about, onClose, onGone }) {
     if (!pulling.current) film.current.scrollTo({ left: i * STEP, behavior: seen.current ? "smooth" : "instant" });
     seen.current = m.id;
   }, [i, m.id]);
+  // The two after the neighbours, once people stay here for a moment.
+  useEffect(() => {
+    if (calm > 200) return;
+    const wait = setTimeout(() => { for (const n of [2, -2]) { const x = list[i + n]; if (x && opens(x)) picture(x, 60).catch(() => {}); } }, 400);
+    return () => clearTimeout(wait);
+  }, [i, calm]);
   useEffect(() => () => { seen.current = null; clearTimeout(still.current); }, []);
 
   useZoom(track, () => track.current.querySelector(isVideo(m) ? "none" : ".now .shot"), m.id, { onZoom: setZoomed, onPullDown: onClose, onLift: lift, open: details });
@@ -281,9 +343,9 @@ export function Viewer({ list, start, seen, about, onClose, onGone }) {
   };
 
   async function send(how) {
-    if (how === "save" && !byShare) return download(m);
     try {
       setGetting(how);
+      if (how === "save" && !byShare) return await download(m);
       if (held.current?.id !== m.id) held.current = { id: m.id, file: await getFile(m) };
       const r = await shareFiles([held.current.file]);
       if (r === "again") return say(`The ${word} is ready. Tap ${how === "save" ? "Save" : "Share"} once more.`);
@@ -322,7 +384,7 @@ export function Viewer({ list, start, seen, about, onClose, onGone }) {
       <button className="btn n low back" data-focus onClick={onClose}><ChevronLeft size={22} aria-hidden="true" />Back</button>
       <div className="track" ref={track} onScroll={onSwipe} onPointerDown={letGo}>
         <div style={{ width: `${list.length * 100}%` }}>
-          {near(1).map(([x, n]) => <div key={x.id} className={`slide ${n === i ? "now" : ""}`} style={{ left: `${(n * 100) / list.length}%`, width: `${100 / list.length}%` }} inert={n !== i}><div className="lift"><Shot m={x} now={n === i} /></div></div>)}
+          {near(1).map(([x, n]) => <div key={x.id} className={`slide ${n === i ? "now" : ""}`} style={{ left: `${(n * 100) / list.length}%`, width: `${100 / list.length}%` }} inert={n !== i}><div className="lift"><Shot m={x} now={n === i} wait={calm} onFull={setFull} /></div></div>)}
         </div>
       </div>
       <div className="film" ref={film} onScroll={onPull} onScrollEnd={letGo} onPointerDown={pull} onWheel={pull}>
@@ -383,16 +445,18 @@ export function DayCards({ days, onOpen }) {
 // The day's photos follow each other slowly. A tap on the photo shows the next one at once.
 // How good each photo looks, read from the small copies the album has already loaded (no extra downloads).
 const looks = new Map();
-function measureLoaded() {
-  for (const img of document.querySelectorAll("[data-id] img")) {
+function measureLoaded(list, until) {
+  const ids = new Set(list.map((m) => m.id));
+  for (const img of document.querySelectorAll(".tile[data-id] img")) {
+    if (performance.now() > until) return; // a story opens at once, also on a day with hundreds of photos
     const id = img.closest("[data-id]").dataset.id;
-    if (!looks.get(id) && img.complete && img.naturalWidth) looks.set(id, measureImage(img));
+    if (ids.has(id) && !looks.get(id) && img.complete && img.naturalWidth) looks.set(id, measureImage(img));
   }
 }
 
 // The best few photos of a day, each with a short line. A photo not measured yet still counts, with a middle score.
 function highlightsOf(day, days) {
-  measureLoaded();
+  measureLoaded(pictures(day), performance.now() + 60);
   const items = pictures(day).map((m) => ({ id: m.id, takenAt: m.takenAt, memberId: m.memberId, m: looks.get(m.id) || null, photo: m }));
   const picked = pickHighlights(items, 8);
   // The trip's first story opens with a hello, its last one ends with a goodbye.
@@ -402,23 +466,43 @@ function highlightsOf(day, days) {
 }
 const clock = (m) => new Date(m.takenAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 
+const MOST = 4e6; // a story shows files up to this size themselves, bigger ones as Google's picture
+function Leaf({ m, now, onReady }) {
+  const [before] = useState(() => shownNow(m));
+  return <div className={`leaf ${now ? "now" : ""}`} style={{ backgroundImage: `url("${before}")` }}><Sharp m={m} far={now ? 0 : 50} most={MOST} onReady={onReady} /></div>;
+}
+
 // Like a phone story: 5 seconds a photo, a bar for each. Tap right for next, left for back, hold to pause, pull down to close.
 export function Story({ days, start, names = {}, onClose }) {
-  const [d, setD] = useState(start);
-  const [p, setP] = useState(0);
+  const [[d, p], setAt] = useState([start, 0]);
   const [held, setHeld] = useState(false);
   const [stopped, setStopped] = useState(false);
-  const [shown, setShown] = useState(null);
+  const [ready, setReady] = useState(() => new Set());
   const press = useRef(null);
+  const kept = useRef({}).current;
+  const of = (n) => (kept[n] ||= highlightsOf(days[n], days));
   const day = days[d];
-  const all = useMemo(() => highlightsOf(day, days), [d]);
+  const all = of(d);
   const now = all[p];
-  const go = (n) => {
-    if (n >= 0 && n < all.length) return setP(n);
-    if (n < 0 ? d > 0 : days[d + 1]) { setD(d + (n < 0 ? -1 : 1)); setP(0); } else if (n < 0) setP(0); else onClose();
+  // The place n steps from here, also over the edge of a day. null: before the first photo or after the last.
+  const step = (n) => {
+    let [e, q] = [d, p + n];
+    while (q < 0) { if (!days[--e]) return null; q += of(e).length; }
+    while (q >= of(e).length) { q -= of(e).length; if (!days[++e]) return null; }
+    return [e, q];
   };
-  useEffect(() => { if (all[p + 1]) new Image().src = url(all[p + 1].m, "big"); }, [d, p]);
-  const down = (e) => { press.current = { x: e.clientX, y: e.clientY, t: setTimeout(() => setHeld(true), 200) }; };
+  const go = (n) => { const to = step(n); if (to) setAt(to); else if (n > 0) onClose(); };
+  const photo = (at) => at && of(at[0])[at[1]].m;
+  const onReady = useCallback((id) => setReady((old) => (old.has(id) ? old : new Set(old).add(id))), []);
+  // The small pictures of this day and the days beside it come first, so also very fast taps never show an empty screen.
+  useEffect(() => { for (const n of [d, d + 1, d - 1]) if (days[n]) for (const x of of(n)) new Image().src = shownNow(x.m); }, [d]);
+  // This photo and its neighbours are on the page, ready to show. The two after them are already on their way.
+  const near = [photo(step(-1)), now.m, photo(step(1))].filter(Boolean);
+  useEffect(() => {
+    const wait = setTimeout(() => { for (const n of [2, 3]) { const m = photo(step(n)); if (m) sharp(m, 60, MOST).then((src) => { new Image().src = src; }); } }, 400);
+    return () => clearTimeout(wait);
+  }, [d, p]);
+  const down = (e) => { press.current = { x: e.clientX, y: e.clientY, t: setTimeout(() => setHeld(true), 300) }; };
   const up = (e) => {
     const s = press.current;
     if (!s) return;
@@ -426,23 +510,22 @@ export function Story({ days, start, names = {}, onClose }) {
     press.current = null;
     if (held) return setHeld(false);
     if (e.clientY - s.y > 90) return onClose();
-    go(p + (e.clientX < innerWidth / 3 ? -1 : 1));
+    go(e.clientX < innerWidth / 3 ? -1 : 1);
   };
   const keys = (e) => {
-    if (e.key === "ArrowRight") go(p + 1);
-    else if (e.key === "ArrowLeft") go(p - 1);
+    if (e.key === "ArrowRight") go(1);
+    else if (e.key === "ArrowLeft") go(-1);
     else if (e.key === " " && e.target === e.currentTarget) { e.preventDefault(); setStopped(!stopped); }
   };
-  const running = shown === now.m.id && !held && !stopped;
+  const running = ready.has(now.m.id) && !held && !stopped;
   const by = names[now.m.memberId];
   return (
     <Layer kind="story" label={`Story of ${day.title || longDay(day.key)}`} onClose={onClose}>
-      {all[p - 1] && <img src={url(all[p - 1].m, "big")} alt="" />}
-      <img key={now.m.id} src={url(now.m, "big")} alt="" onLoad={() => setShown(now.m.id)} onError={() => setShown(now.m.id)} />
+      {near.map((m) => <Leaf key={m.id} m={m} now={m === now.m} onReady={onReady} />)}
       <div className={held ? "held" : ""} tabIndex={-1} onKeyDown={keys} onPointerDown={(e) => e.target === e.currentTarget && down(e)} onPointerUp={up} onPointerCancel={() => { clearTimeout(press.current?.t); press.current = null; setHeld(false); }} onContextMenu={(e) => e.preventDefault()}>
         <div className="story-top">
           <div className="bars" aria-hidden="true">
-            {all.map((x, n) => <i key={x.m.id} className={n < p ? "on" : ""}>{n === p && <b key={`${d}-${p}`} style={{ animationPlayState: running ? "running" : "paused" }} onAnimationEnd={() => go(p + 1)} />}</i>)}
+            {all.map((x, n) => <i key={x.m.id} className={n < p ? "on" : ""}>{n === p && <b key={`${d}-${p}`} style={{ animationPlayState: running ? "running" : "paused" }} onAnimationEnd={() => go(1)} />}</i>)}
           </div>
           <div className="row">
             <div className="grow"><p className="strong cut">{day.title || weekday(day.key)}</p><p className="small cut">{shortDay(day.key)} · {clock(now.m)}{by ? ` · by ${by}` : ""}</p></div>
@@ -451,10 +534,10 @@ export function Story({ days, start, names = {}, onClose }) {
           </div>
         </div>
         <p key={now.m.id} className="story-line">{now.line}</p>
-        <button className="sr" onClick={() => go(p - 1)}>Before this</button>
-        <button className="sr" onClick={() => go(p + 1)}>Next</button>
-        <button className="story-side back" aria-label="Before this" onClick={() => go(p - 1)}><ChevronLeft size={28} aria-hidden="true" /></button>
-        <button className="story-side next" aria-label="Next" onClick={() => go(p + 1)}><ChevronRight size={28} aria-hidden="true" /></button>
+        <button className="sr" onClick={() => go(-1)}>Before this</button>
+        <button className="sr" onClick={() => go(1)}>Next</button>
+        <button className="story-side back" aria-label="Before this" onClick={() => go(-1)}><ChevronLeft size={28} aria-hidden="true" /></button>
+        <button className="story-side next" aria-label="Next" onClick={() => go(1)}><ChevronRight size={28} aria-hidden="true" /></button>
       </div>
     </Layer>
   );

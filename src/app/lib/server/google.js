@@ -92,7 +92,7 @@ export function ownerAccessToken(ownerId) {
 async function refresh(ownerId) {
   const owner = await must(db().from("owners").select("refresh_token_enc").eq("id", ownerId).maybeSingle());
   if (!owner?.refresh_token_enc) throw Object.assign(new Error("Owner not found"), { code: "no_owner" });
-  return tokenRequest({ grant_type: "refresh_token", refresh_token: decryptSecret(owner.refresh_token_enc) });
+  return tokenRequest({ grant_type: "refresh_token", scope: DRIVE_FILE, refresh_token: decryptSecret(owner.refresh_token_enc) });
 }
 
 const BUSY = ["userRateLimitExceeded", "rateLimitExceeded"];

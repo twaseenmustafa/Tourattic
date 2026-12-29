@@ -37,11 +37,11 @@
   // The bytes from..to of a file, as a list of chunks. After a break it goes on where it stopped.
   // told: called with the length of every new chunk in got.
   async function piece(f, from, to, signal, rank, got = [], told) {
-    let at = from, tries = 0;
+    let at = from, tries = 0, strange = false; // strange: the relay does not know this one file
     do {
       const g = tries < 3 ? await grant(f.code) : null; // the fast way does not answer: take the way through our server
       const drive = g?.ids?.[f.id];
-      const near = !drive && relay(g, f.id);
+      const near = !drive && !strange && relay(g, f.id);
       let pause = 0;
       const part = at > 0 || to < f.size;
       const stop = new AbortController();
@@ -63,6 +63,7 @@
         if (r.status !== (part ? 206 : 200)) {
           r.body?.cancel();
           if ((drive || near) && r.status === 401 && (await grants.get(f.code)) === g) grants.delete(f.code); // an old key: get a new one
+          strange ||= near && r.status === 404;
           if (!drive && !near && [401, 404, 416].includes(r.status)) tries = 9; // asking again cannot help
           throw new Error(`HTTP ${r.status}`);
         }
@@ -78,7 +79,7 @@
         if (at < to) throw new Error("The file stopped in the middle");
       } catch (err) {
         if (signal.aborted || ++tries > 7) throw err;
-        if (near && (tries > 1 || stop.signal.aborted)) g.down = Date.now() + 5 * 60_000; // everything goes through our server for a while
+        if (near && !strange && (tries > 1 || stop.signal.aborted)) g.down = Date.now() + 5 * 60_000; // everything goes through our server for a while
         pause = Math.min(300 * 2 ** tries, 8000);
       } finally {
         if (!drive && !near) leave();

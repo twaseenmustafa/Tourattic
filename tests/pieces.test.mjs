@@ -110,3 +110,11 @@ test("a relay that takes the call and says nothing is left alone after 8 seconds
   same(await all());
   assert.ok(Date.now() - t < 12_000);
 });
+
+test("one file the relay does not know comes from our server, the others stay with the relay", async () => {
+  const seen = serve({ relay: true, answer: (_n, u) => (u.startsWith("https://relay.test/m2") ? new Response("", { status: 404 }) : null) });
+  same(await join(pieces.load(pieces.cut({ ...f, id: "m2" }))));
+  assert.ok(seen.urls.includes("/api/t/abc/media/m2"));
+  same(await all());
+  assert.ok(!seen.urls.includes("/api/t/abc/media/m1"));
+});

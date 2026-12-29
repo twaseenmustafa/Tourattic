@@ -27,17 +27,17 @@ export function decryptSecret(packed) {
 }
 
 // Signed, expiring cookie values: base64url(json).base64url(hmac)
-export function signValue(payload, ttlSeconds) {
+export function signValue(payload, ttlSeconds, name = "SESSION_SECRET") {
   const body = Buffer.from(JSON.stringify({ ...payload, exp: Math.floor(Date.now() / 1000) + ttlSeconds })).toString("base64url");
-  const mac = createHmac("sha256", key("SESSION_SECRET", 32)).update(body).digest("base64url");
+  const mac = createHmac("sha256", key(name, 32)).update(body).digest("base64url");
   return `${body}.${mac}`;
 }
 
-export function verifyValue(value) {
+export function verifyValue(value, name = "SESSION_SECRET") {
   if (typeof value !== "string") return null;
   const [body, mac] = value.split(".");
   if (!body || !mac) return null;
-  const expected = createHmac("sha256", key("SESSION_SECRET", 32)).update(body).digest();
+  const expected = createHmac("sha256", key(name, 32)).update(body).digest();
   const given = Buffer.from(mac, "base64url");
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
@@ -60,5 +60,8 @@ export async function verifyPin(pin, stored) {
 
 // One-way key for rate limits, so IP addresses are never stored readable.
 export const keyedHash = (value) => createHmac("sha256", key("SESSION_SECRET", 32)).update(value).digest("base64url");
+
+// Compares two secrets without telling by the time it takes how much of them is right.
+export const sameSecret = (a, b) => timingSafeEqual(Buffer.from(keyedHash(a)), Buffer.from(keyedHash(b)));
 
 export const randomToken = (bytes = 24) => randomBytes(bytes).toString("base64url");

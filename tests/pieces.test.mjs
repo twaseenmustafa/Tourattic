@@ -9,17 +9,17 @@ const join = async (parts) => { const all = []; for await (const chunks of parts
 const same = (got, want = file) => assert.ok(Buffer.compare(got, Buffer.from(want)) === 0, "the same bytes");
 
 // A server that can break. answer(n, url, from, to) → a Response, or nothing for the right one.
-function serve({ owner = false, answer = () => {} } = {}) {
+function serve({ owner = false, relay = false, answer = () => {} } = {}) {
   const seen = { now: 0, most: 0, urls: [], n: 0, grants: 0 };
   pieces.grants.clear();
   globalThis.fetch = async (url, { headers = {} } = {}) => {
-    if (url.endsWith("/direct")) { seen.grants++; return Response.json(owner ? { token: `key${seen.grants}`, ids: { m1: "drive1" } } : {}); }
+    if (url.endsWith("/direct")) { seen.grants++; return Response.json(owner ? { token: `key${seen.grants}`, ids: { m1: "drive1" } } : relay ? { relay: { url: "https://relay.test", pass: `pass${seen.grants}` } } : {}); }
     seen.urls.push(url);
-    const [, a, b] = /bytes=(\d+)-(\d+)/.exec(headers.Range || "") || [0, 0, file.length - 1];
+    const [, a, b] = /(?:bytes|&r)=(\d+)-(\d+)/.exec(headers.Range || url) || [0, 0, file.length - 1];
     seen.most = Math.max(seen.most, ++seen.now);
     await new Promise((r) => setTimeout(r, 3));
     seen.now--;
-    return answer(seen.n++, url, Number(a), Number(b) + 1, headers) || new Response(file.slice(Number(a), Number(b) + 1), { status: headers.Range ? 206 : 200 });
+    return answer(seen.n++, url, Number(a), Number(b) + 1, headers) || new Response(file.slice(Number(a), Number(b) + 1), { status: headers.Range || url.includes("&r=") ? 206 : 200 });
   };
   return seen;
 }
@@ -73,4 +73,40 @@ test("a film: any place, and nothing is loaded twice", async () => {
   same(await read(5, file.length), file.slice(5));
   assert.ok(seen.urls.length <= 7, `${seen.urls.length} requests`); // 6 parts, and the one the jump broke off
   film.end();
+});
+
+test("a friend loads from the relay, more at once, without extra headers", async () => {
+  const seen = serve({ relay: true, answer: (_n, _u, _a, _b, h) => assert.deepEqual(h, {}) });
+  same(await all());
+  assert.ok(seen.most > 8 && seen.most <= 20);
+  assert.ok(seen.urls.every((u) => u.startsWith("https://relay.test/m1?p=pass1")));
+});
+
+test("a relay that is down, full or does not know the file: our server brings it, at most 8 at once", async () => {
+  for (const broken of [() => { throw new TypeError("blocked"); }, () => new Response("", { status: 429 }), () => new Response("", { status: 404 })]) {
+    let now = 0, most = 0;
+    const seen = serve({ relay: true, answer: (_n, u, a, b) => {
+      if (u.startsWith("https")) return broken();
+      most = Math.max(most, ++now);
+      return new Response(new ReadableStream({ async pull(c) { await new Promise((r) => setTimeout(r, 3)); c.enqueue(file.slice(a, b)); c.close(); now--; } }), { status: 206 });
+    } });
+    same(await all());
+    assert.ok(most <= 8);
+    assert.ok(seen.urls.filter((u) => u.startsWith("https")).length <= 40, "it is left alone soon");
+  }
+});
+
+test("an old pass is changed", async () => {
+  const seen = serve({ relay: true, answer: (_n, u) => (u.includes("p=pass1") ? new Response("", { status: 401 }) : null) });
+  same(await all());
+  assert.equal(seen.grants, 2);
+});
+
+test("a relay that takes the call and says nothing is left alone after 8 seconds", async () => {
+  serve({ relay: true });
+  const right = globalThis.fetch;
+  globalThis.fetch = (url, init) => (url.startsWith("https") ? new Promise((_, no) => init.signal.addEventListener("abort", () => no(init.signal.reason))) : right(url, init));
+  const t = Date.now();
+  same(await all());
+  assert.ok(Date.now() - t < 12_000);
 });

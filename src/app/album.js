@@ -8,7 +8,7 @@ import { ArrowRight, Check, ChevronLeft, ChevronRight, ChevronUp, Clock, Pause, 
 import { useZoom } from "./zoom";
 import { isApplePhone, savesByShare } from "./utils/device";
 import { download, getFile, loaded, picture, setRank, shareFiles } from "./utils/saveFile";
-import { film } from "./utils/zipDownload";
+import { film, plainFilm } from "./utils/zipDownload";
 import { Ask, Layer, Person, api, colourOf, firstLetter, fit, formatBytes, glide, isVideo, countOf, longDay, shortDay, useLayer, useToast, weekday } from "./ui";
 
 const shape = (m) => (m.width && m.height ? m.width / m.height : 1);
@@ -218,7 +218,7 @@ function Film({ m, now, wait: pause, onFull }) {
     let gone = false;
     const wait = setTimeout(() => {
       job.current ||= film(m).catch(() => null);
-      job.current.then((j) => !gone && setSrc((old) => old || j?.src || url(m))); // never changed under a film that plays
+      job.current.then(async (j) => j?.src || plainFilm(m)).then((at) => !gone && setSrc((old) => old || at)); // never changed under a film that plays
     }, now ? 0 : Math.max(1500, pause)); // the one on the screen goes first
     return () => { gone = true; clearTimeout(wait); };
   }, [m.id, now, pause]);

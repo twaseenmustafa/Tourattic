@@ -105,6 +105,7 @@ src/app
 public/                 Drawings, example photos, ZIP service worker
 database/               Database tables, run in order
 scripts/                Setup and check
+relay/                  Brings files to friends from near by (optional)
 tests/                  Tests for uploads, photo details and trip logic
 ```
 
@@ -175,11 +176,22 @@ Tourattic is a normal Next.js app, so it runs anywhere that runs Node.js.
 > [!TIP]
 > Put the app close to its database. They talk a lot, so this matters more for speed than anything else.
 
-Uploads cost your server almost nothing, because photos go straight to Google. Looking at photos and saving them does go through it, so that is the traffic to plan for.
+Uploads cost your server almost nothing, because photos go straight to Google. The trip maker also loads from Google directly. What friends look at and save goes through your server, so that is the traffic to plan for, unless you add the relay.
+
+<details>
+<summary><b>Faster for friends: the relay (you can leave this out)</b></summary>
+
+[`relay/worker.js`](relay/worker.js) is one small file for any edge host that runs fetch handlers. It brings photos and videos to friends from a place near them, so they do not go through your server. If it stops, the app uses your server by itself.
+
+1. Make a key: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
+2. Put the file on the edge host with two settings: `SITE` (the address of your app, with no `/` at the end) and `RELAY_KEY` (the key, saved as a secret). Leave request logs off, because the addresses hold the friends' passes.
+3. Give your app `RELAY_URL` (the address of the relay) and the same `RELAY_KEY`, then build it again.
+
+</details>
 
 ## Security
 
-- A guest never gets a Google token, only an address for one upload.
+- A guest never gets a Google token, only an address for one upload. For the relay, a guest gets a signed pass for one trip that ends after 6 hours.
 - Google access is `drive.file`: the app sees only the files it made, and nothing else in your Drive.
 - The maker's refresh token is stored encrypted, on the server.
 - Photos are private until someone presses "Public link" on one.

@@ -25,7 +25,7 @@ export function planZip(media, personName, tripName) {
 }
 
 // The worker that saves. Raise the number after a change in zip-sw.js or pieces.js: browsers that know an older one then change at once.
-const WORKER = "/zip-sw.js?v=2";
+const WORKER = "/zip-sw.js?v=3";
 let ready;
 export function worker() {
   ready ||= (async () => {
@@ -75,6 +75,9 @@ export async function film(m) {
   await worker();
   return navigator.serviceWorker.controller?.scriptURL.endsWith(WORKER) ? job("film", m.name, [fileOf(m)]) : null;
 }
+
+// The address for a player that loads a film by itself: at the relay, or at our server.
+export const plainFilm = async (m) => pieces.relay(await pieces.grant(m.code), m.id) || `/api/t/${m.code}/media/${m.id}`;
 
 export function saveBlob(blob, name) {
   const a = document.createElement("a");

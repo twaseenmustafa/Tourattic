@@ -2,9 +2,11 @@
 // A file is { code, id, size }. A plain script, because the pages and the save worker (zip-sw.js) both use it.
 (() => {
   const PIECE = 4e6, SMALL = 5e5; // small: for a few photos or a film, so the first bytes come soon
+  const RELAY_WAIT = 8000; // a relay that says nothing for this long is left alone
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  // Trip code → what lets the trip owner load straight from the owner's own Google Drive: { token, ids }. For friends: null.
+  // Trip code → the fast ways for this person. The trip owner loads straight from the owner's own Google Drive: { token, ids }.
+  // Friends load through the relay, a helper near them: { relay: { url, pass } }. null: only our server.
   // It lives in memory only and is never written anywhere.
   const grants = new Map();
   function grant(code) {
@@ -12,11 +14,14 @@
       grants.set(code, fetch(`/api/t/${code}/direct`, { method: "POST" }).then(async (r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const g = await r.json();
-        return g.token ? g : null;
+        return g.token || g.relay ? g : null;
       }).catch(() => (grants.delete(code), null)));
     }
     return grants.get(code);
   }
+
+  // The address of a file at the relay. null: there is none, or it did not answer a moment ago.
+  const relay = (g, id) => (g?.relay && !(g.down > Date.now()) ? `${g.relay.url}/${id}?p=${g.relay.pass}` : null);
 
   // Our server gets 8 requests at once from a page, not more: its host takes a flood for an attack and shuts the visitor out.
   // The others wait, and the lowest rank() goes first: 0 is on the screen now, 4 is being saved, 100 may be looked at later.
@@ -34,29 +39,31 @@
   async function piece(f, from, to, signal, rank, got = [], told) {
     let at = from, tries = 0;
     do {
-      const g = tries < 3 ? await grant(f.code) : null; // Google does not answer this browser: take the way through our server
-      const drive = g?.ids[f.id];
+      const g = tries < 3 ? await grant(f.code) : null; // the fast way does not answer: take the way through our server
+      const drive = g?.ids?.[f.id];
+      const near = !drive && relay(g, f.id);
       let pause = 0;
       const part = at > 0 || to < f.size;
       const stop = new AbortController();
       const abort = () => stop.abort();
       let timer;
-      const alive = () => { clearTimeout(timer); timer = setTimeout(abort, 30_000); }; // nothing came for 30 seconds: ask again
+      const alive = () => { clearTimeout(timer); timer = setTimeout(abort, near ? RELAY_WAIT : 30_000); }; // nothing came for so long: ask again
       signal.addEventListener("abort", abort);
-      if (!drive) await enter(rank);
+      if (!drive && !near) await enter(rank);
       try {
         signal.throwIfAborted();
         alive();
-        const r = await fetch(drive ? `https://www.googleapis.com/drive/v3/files/${drive}?alt=media` : `/api/t/${f.code}/media/${f.id}`, {
-          headers: { ...(drive && { Authorization: `Bearer ${g.token}` }), ...(part && { Range: `bytes=${at}-${to - 1}` }) },
-          credentials: drive ? "omit" : "same-origin",
+        // The relay gets the place in the address: a header would make the browser ask twice.
+        const r = await fetch(drive ? `https://www.googleapis.com/drive/v3/files/${drive}?alt=media` : near ? near + (part ? `&r=${at}-${to - 1}` : "") : `/api/t/${f.code}/media/${f.id}`, {
+          headers: { ...(drive && { Authorization: `Bearer ${g.token}` }), ...(part && !near && { Range: `bytes=${at}-${to - 1}` }) },
+          credentials: drive || near ? "omit" : "same-origin",
           cache: part ? "no-store" : "default", // pieces of one file would wait for each other in the browser's store
           signal: stop.signal,
         });
         if (r.status !== (part ? 206 : 200)) {
           r.body?.cancel();
-          if (drive && r.status === 401 && (await grants.get(f.code)) === g) grants.delete(f.code); // an old key: get a new one
-          if (!drive && [401, 404, 416].includes(r.status)) tries = 9; // asking again cannot help
+          if ((drive || near) && r.status === 401 && (await grants.get(f.code)) === g) grants.delete(f.code); // an old key: get a new one
+          if (!drive && !near && [401, 404, 416].includes(r.status)) tries = 9; // asking again cannot help
           throw new Error(`HTTP ${r.status}`);
         }
         for (const reader = r.body.getReader(); ; ) {
@@ -71,9 +78,10 @@
         if (at < to) throw new Error("The file stopped in the middle");
       } catch (err) {
         if (signal.aborted || ++tries > 7) throw err;
+        if (near && (tries > 1 || stop.signal.aborted)) g.down = Date.now() + 5 * 60_000; // everything goes through our server for a while
         pause = Math.min(300 * 2 ** tries, 8000);
       } finally {
-        if (!drive) leave();
+        if (!drive && !near) leave();
         clearTimeout(timer);
         signal.removeEventListener("abort", abort);
       }
@@ -192,5 +200,5 @@
     };
   }
 
-  globalThis.pieces = { PIECE, SMALL, grants, grant, cut, load, forZip, film };
+  globalThis.pieces = { PIECE, SMALL, grants, grant, relay, cut, load, forZip, film };
 })();

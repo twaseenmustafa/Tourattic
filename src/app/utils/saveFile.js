@@ -49,8 +49,9 @@ export function picture(m, far = 0) {
 
 // The files of a list, one after another, while the next ones are already on their way.
 export async function* getFiles(list, rank) {
-  // One photo: about 4 pieces, so it comes over 4 connections. Many files: big pieces.
-  const step = (m) => (list.length > 8 ? pieces.PIECE : list.length > 1 ? pieces.SMALL : Math.min(pieces.SMALL, Math.max(2e5, Math.ceil(m.bytes / 4))));
+  // One photo: about 4 pieces, so it comes over 4 connections. Many files, or the relay near by: big pieces.
+  const near = list.length && pieces.relay(await pieces.grants.get(list[0].code), "");
+  const step = (m) => (list.length > 8 || near ? pieces.PIECE : list.length > 1 ? pieces.SMALL : Math.min(pieces.SMALL, Math.max(2e5, Math.ceil(m.bytes / 4))));
   const cuts = list.map((m) => pieces.cut({ code: m.code, id: m.id, size: m.bytes }, { step: step(m) }));
   const all = pieces.load(cuts.flat(), { rank });
   try {

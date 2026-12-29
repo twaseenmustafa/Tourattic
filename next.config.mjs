@@ -3,14 +3,17 @@ const hosts = [process.env.SHARE_ORIGIN, ...(process.env.ALLOWED_ORIGINS || "").
   .map((o) => URL.parse(o?.trim() || "")?.hostname)
   .filter(Boolean);
 
+// Friends load photos and videos through the relay, when there is one (relay/worker.js).
+const relay = URL.parse(process.env.RELAY_URL || "")?.origin || "";
+
 // What a page may load: our own files, and photo uploads to Google. Nothing from anywhere else, even if bad text ever got into a page.
 const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`, // wasm: opens HEIC photos
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
-  "media-src 'self' blob:",
-  "connect-src 'self' https://www.googleapis.com",
+  `media-src 'self' blob: ${relay}`,
+  `connect-src 'self' https://www.googleapis.com ${relay}`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

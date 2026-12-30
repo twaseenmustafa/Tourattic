@@ -36,7 +36,7 @@ function Month({ from, to, onPick }) {
           return <button type="button" key={d} className={cls} aria-label={longDay(d)} aria-pressed={Boolean(on)} onClick={() => pick(d)}>{i + 1}</button>;
         })}
       </div>
-      <p className="small muted month-hint">{from && !to ? "Tap the last day too, or go on for one day." : "Tap the first day, then the last day."}</p>
+      <p className="small muted month-hint">{from && !to ? "Now the last day" : "First day, then last day"}</p>
     </div>
   );
 }
@@ -66,7 +66,7 @@ export default function MakeTrip({ from, draft, error, onClose, onMake }) {
   const skip = step === 2 && !t.startsOn;
   const Next = (
     <button className={`btn wide ${skip ? "s" : ""}`} disabled={step === 1 && !name}>
-      {step === 4 ? (error ? "Try again" : "Make a trip") : skip ? "Skip" : "Continue"}
+      {step === 4 ? (error ? "Try again" : "Make trip") : skip ? "Skip" : "Continue"}
     </button>
   );
 
@@ -92,15 +92,15 @@ export default function MakeTrip({ from, draft, error, onClose, onMake }) {
               {step === 2 && <><h2>Which days?</h2><Month from={t.startsOn} to={t.endsOn} onPick={set} /></>}
               {step === 3 && (
                 <>
-                  <h2>Pick a picture</h2>
+                  <h2>Pick a cover</h2>
                   <Looks trip={t} onPick={set} />
-                  {t.look === "photo" && <p className="small muted">Everyone with the link can see this photo.</p>}
+                  {t.look === "photo" && <p className="small muted">Everyone with the link sees this photo.</p>}
                 </>
               )}
               {step === 4 && (
                 <>
                   <div className="only-phone" style={{ display: "grid", placeItems: "center", paddingTop: 12 }}><Ticket trip={ticket} /></div>
-                  <div className="only-wide stack" style={{ gap: 12 }}><h2 style={{ fontSize: 40 }}>Your ticket is ready</h2><p className="muted">Make the trip, then send it to your friends.</p></div>
+                  <div className="only-wide stack" style={{ gap: 12 }}><h2 style={{ fontSize: 40 }}>Ready to go</h2></div>
                 </>
               )}
             </div>

@@ -25,7 +25,35 @@ export function localNaive(ms) {
   return validNaiveTime(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`);
 }
 
-// DateTimeOriginal (0x9003, else DateTime 0x0132) from a photo's EXIF block, which starts with a TIFF header.
+/* ---------- when was it taken? ---------- */
+
+// A camera puts the time into the name: 20261205_091726.jpg, IMG_20261205_203037.jpg, VID_20261207_160910874.mp4. Pixel phones (PXL_) write it in UTC.
+const TIME_IN_NAME = /(?<!\d)(20\d\d)([01]\d)([0-3]\d)[_-]([0-2]\d)([0-5]\d)([0-5]\d)/;
+// A chat puts the day it was sent: IMG-20261205-WA0254.jpg, "WhatsApp Image 2026-12-06 at 9.57.50 PM.jpeg".
+const DAY_IN_NAME = /(?<!\d)(20\d\d)-?([01]\d)-?([0-3]\d)(?!\d)/;
+const FROM_CHAT = /[-_]WA\d+/i;
+
+// The camera's own time wins. Without one there is the name, and then only a day: the file's date says when it was saved, not when it was taken.
+// Such a photo goes to the end of its day, and to the last day when it was sent after the trip. A small part of a second marks the time as a guess
+// (cameras never have one, see timeKnown), and keeps these photos in the order they were sent.
+// ownTime: from inside the file. fileTime: the file's own date. → a stored time
+export function whenTaken({ name, video, ownTime, fileTime }, startsOn, endsOn) {
+  const n = String(name || ""), t = !/^PXL_/i.test(n) && TIME_IN_NAME.exec(n);
+  const named = t && validNaiveTime(`${t[1]}-${t[2]}-${t[3]}T${t[4]}:${t[5]}:${t[6]}`);
+  const own = !(video && FROM_CHAT.test(n)) && validNaiveTime(ownTime); // a chat writes a new time into a video
+  const sure = video ? named || own : own || named; // a video holds the time in UTC, and the phone that sends it may be in another country
+  if (sure) return `${sure}Z`;
+  const d = DAY_IN_NAME.exec(n), file = validNaiveTime(fileTime) || new Date().toISOString().slice(0, 19);
+  let day = (d && validNaiveTime(`${d[1]}-${d[2]}-${d[3]}T00:00:00`) || file).slice(0, 10);
+  const end = endsOn || startsOn;
+  if (startsOn && day > end) day = end;
+  else if (startsOn && day < startsOn && Date.parse(startsOn) - Date.parse(day) <= 864e5) day = startsOn; // the trip begins at night somewhere
+  const order = FROM_CHAT.test(n) ? Number(FROM_CHAT.exec(n)[0].slice(3)) % 10_000 : 10_000 + Math.floor((Date.parse(`${file}Z`) % 864e5) / 2000);
+  return new Date(Date.parse(`${day}T23:59:00Z`) + Math.floor(order / 999) * 1000 + (order % 999) + 1).toISOString();
+}
+export const timeKnown = (takenAt) => Date.parse(takenAt) % 1000 === 0;
+
+// DateTimeOriginal (0x9003, else 0x9004 or DateTime 0x0132) from a photo's EXIF block, which starts with a TIFF header.
 export function tiffDate(t) {
   if (t.length < 8) return null;
   const le = t[0] === 0x49;
@@ -44,8 +72,11 @@ export function tiffDate(t) {
   };
   const ifd0 = readIfd(u32(4));
   const exif = ifd0[0x8769] ? readIfd(ifd0[0x8769]) : {};
-  const off = exif[0x9003] || ifd0[0x0132];
-  return off ? exifToNaive(ascii(off)) : null;
+  for (const off of [exif[0x9003], exif[0x9004], ifd0[0x0132]]) {
+    const time = off && exifToNaive(ascii(off));
+    if (time) return time;
+  }
+  return null;
 }
 
 // Finalize trust check: the file must sit in this trip's folder and carry the tags our server put on its session.
@@ -97,7 +128,7 @@ export function albumDays(media, startsOn, endsOn) {
     return { key, list, title: startsOn && end === startsOn ? null : n > 0 && n < 100 ? `Day ${n}` : dateRange(key, null, "short") };
   });
   if (days.has("other")) {
-    if (groups[0] && groups[0].title === null) groups[0].title = "The day";
+    if (groups[0] && groups[0].title === null) groups[0].title = dateRange(groups[0].key);
     groups.push({ key: "other", list: days.get("other"), title: "Other dates" });
   }
   return groups;
@@ -105,7 +136,8 @@ export function albumDays(media, startsOn, endsOn) {
 
 // When a phone video (MP4/MOV) was recorded: the movie header ("mvhd" in "moov") holds it in UTC.
 // Walks the top boxes with small reads, as "moov" is often at the end of a big file. read(offset, length) gives bytes.
-export async function videoDate(read, size) {
+// local: turns that moment into the time on the clock there.
+export async function videoDate(read, size, local = localNaive) {
   for (let at = 0, n = 0; at + 8 <= size && n < 64; n++) {
     const h = new DataView(await read(at, 16));
     if (h.byteLength < 8) return null;
@@ -122,7 +154,7 @@ export async function videoDate(read, size) {
         const secs = v.getUint8(4) === 1 ? Number(v.getBigUint64(8)) : v.getUint32(8);
         const ms = (secs - 2082844800) * 1000; // seconds since 1904
         // A camera without a clock writes 0: then the file's own date is used.
-        return ms > Date.UTC(2000, 0, 1) && ms < Date.now() + 2 * 864e5 ? localNaive(ms) : null;
+        return ms > Date.UTC(2000, 0, 1) && ms < Date.now() + 2 * 864e5 ? local(ms) : null;
       }
       return null;
     }

@@ -96,3 +96,12 @@ test("captions never repeat inside one story", () => {
   const many = captions(Array.from({ length: 30 }, (_, i) => ({ id: `t${i}`, takenAt: at(0), m: grey })));
   assert.equal(many.length, 30);
 });
+
+test("the colours of a photo: five that differ, light to dark, as soft washes of one lightness", async () => {
+  const { pickColours, tonesOf } = await import("../src/app/utils/colours.js");
+  const data = [[250, 250, 240], [40, 120, 200], [20, 60, 30], [230, 120, 40], [10, 10, 20]].flatMap((c) => Array(200).fill([...c, 255]).flat());
+  assert.deepEqual(pickColours(data).map((c) => c.join()), ["250,250,240", "230,120,40", "40,120,200", "20,60,30", "10,10,20"]);
+  assert.equal(pickColours(Array(64).fill([9, 9, 9, 255]).flat()).length, 1); // a black picture
+  const tones = Object.values(tonesOf(["rgb(40 120 200)", "rgb(9 9 9)"]));
+  assert.deepEqual(tones, ["hsl(210 62% 86%)", "hsl(0 0% 86%)", "hsl(0 0% 86%)"]);
+});

@@ -45,7 +45,7 @@ export const GET = route(async (req, { params }) => {
 export const POST = route(async (_req, { params }) => {
   const { trip, ...m } = await mediaByCode(params.code, params.id);
   const who = await viewer(trip);
-  if (!who.isOwner && who.memberId !== m.member_id) throw new HttpError(403, "Only the person who added it or the trip owner can make a public link.");
+  if (!who.isOwner && who.memberId !== m.member_id) throw new HttpError(403, "Only the person who added it can do this.");
   await rateLimit(`share:${who.memberId || trip.owner_id}`, 100, 3600);
   await driveFetch(trip.owner_id, `https://www.googleapis.com/drive/v3/files/${m.drive_file_id}/permissions`, {
     method: "POST",
@@ -60,7 +60,7 @@ export const POST = route(async (_req, { params }) => {
 export const DELETE = route(async (_req, { params }) => {
   const { trip, ...m } = await mediaByCode(params.code, params.id);
   const who = await viewer(trip);
-  if (!who.isOwner && who.memberId !== m.member_id) throw new HttpError(403, "Only the person who added it or the trip owner can delete it.");
+  if (!who.isOwner && who.memberId !== m.member_id) throw new HttpError(403, "Only the person who added it can do this.");
   await toBin(trip, m.drive_file_id);
   await must(db().from("media").delete().eq("id", params.id));
   await logActivity("photo_deleted", { trip_id: trip.id, member_id: who.memberId, detail: { name: m.name } });

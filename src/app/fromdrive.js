@@ -1,7 +1,7 @@
 "use client";
 // "From a Drive link": paste it, see what is new, add it. The files go from Drive to Drive, not through this phone.
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Plus } from "lucide-react";
+import { AlertCircle, Folder, Globe, Plus } from "lucide-react";
 import { Layer, api, formatBytes, howMany } from "./ui";
 import { newOnes, sendFiles } from "./hooks/uploads";
 import { driveLink } from "./utils/tripLogic";
@@ -47,22 +47,21 @@ export function FromDrive({ trip, link: given = "", onClose }) {
     <Layer label="Add from Google Drive" onClose={onClose}>
       <form onSubmit={add}>
         <div className="sheet-in">
-          <h2>From Google Drive</h2>
+          <h2>Google Drive</h2>
           <div className="field">
-            <label htmlFor="drive-link">Link to a folder or file</label>
-            <input id="drive-link" data-focus type="url" inputMode="url" autoComplete="off" spellCheck="false" placeholder="Paste the link here" value={link} aria-invalid={wrong || Boolean(error)} aria-describedby="drive-says" onChange={(e) => setLink(e.target.value)} />
+            <label htmlFor="drive-link">Folder or file link</label>
+            <input id="drive-link" data-focus type="url" inputMode="url" autoComplete="off" spellCheck="false" placeholder="Paste link" value={link} aria-invalid={wrong || Boolean(error)} aria-describedby="drive-says" onChange={(e) => setLink(e.target.value)} />
           </div>
           <div id="drive-says" className="drive-says" aria-live="polite">
-            {wrong ? <p className="error"><AlertCircle size={20} aria-hidden="true" />This is not a Google Drive link.</p>
+            {wrong ? <p className="error"><AlertCircle size={20} aria-hidden="true" />Not a Google Drive link</p>
               : error ? <p className="error"><AlertCircle size={20} aria-hidden="true" />{error}</p>
               : found ? <>
-                <p className="strong cut">{found.name}</p>
-                <p className="muted num">{!files.length ? "No photos or videos in here." : !fresh.length ? "Everything is already in the album." : `${count(fresh)}, ${formatBytes(fresh.reduce((s, f) => s + f.size, 0))}`}</p>
-                {twice > 0 && <button type="button" className="item twice-too" role="switch" aria-checked={all} onClick={() => setAll(!all)}><span className="grow num">Add {twice} {twice === 1 ? "duplicate" : "duplicates"} too<small>Left out, they take no space</small></span><span className="switch" /></button>}
-                {found.more && <p className="muted">This folder is very big, so this is only a part. For the rest, paste the links of the folders inside it.</p>}
+                <div className="found"><i><Folder size={24} aria-hidden="true" /></i><div><p className="strong cut">{found.name}</p><p className="muted num">{!files.length ? "No photos or videos" : !fresh.length ? "Already added" : `${count(fresh)} · ${formatBytes(fresh.reduce((s, f) => s + f.size, 0))}`}</p></div></div>
+                {twice > 0 && <button type="button" className="item twice-too" role="switch" aria-checked={all} onClick={() => setAll(!all)}><span className="grow num">Add {twice} again<small>Already added</small></span><span className="switch" /></button>}
+                {found.more && <p className="muted">Very big folder. Paste its inner folders for the rest.</p>}
               </>
               : id ? <><div className="bone" style={{ width: 160, height: 22, borderRadius: 11 }} /><div className="bone" style={{ width: 230, height: 22, borderRadius: 11 }} /><span className="sr">Looking…</span></>
-              : <p className="muted">It must be shared with “Anyone with the link”.</p>}
+              : <p className="muted row"><Globe size={20} aria-hidden="true" />Share it as “Anyone with the link”</p>}
           </div>
           {error ? <button className="btn wide">Try again</button> : <button className="btn wide" disabled={!picked}><Plus size={22} aria-hidden="true" />{picked ? `Add ${picked === 1 ? "it" : picked}` : "Add"}</button>}
           <button type="button" className="btn q wide" onClick={onClose}>Cancel</button>

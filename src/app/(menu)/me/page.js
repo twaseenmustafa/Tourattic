@@ -46,7 +46,7 @@ export default function Me() {
               <div><dd>{trips ? friends : "–"}</dd><dt>{friends === 1 ? "Friend" : "Friends"}</dt></div>
             </dl>
           </section>
-          {left !== null && <div className="space-card"><div className="row between"><h2 className="num">{formatBytes(left)} left</h2><span className="small muted">Google Drive</span></div><DriveMeter me={me} /><p className="small muted">Photos and videos go to your own Drive. Only you and your friends see them.</p></div>}
+          {left !== null && <div className="space-card"><div className="row between"><h2 className="num">{formatBytes(left)} left</h2><span className="small muted">Google Drive</span></div><DriveMeter me={me} /><p className="small muted">Only you and your friends see it</p></div>}
           <div className="list">
             {me.drive && <a className="item" href="https://drive.google.com/drive/my-drive" target="_blank" rel="noopener noreferrer"><i><Folder size={22} aria-hidden="true" /></i>Open Google Drive</a>}
             <Link className="item" href="/privacy"><i><ShieldCheck size={22} aria-hidden="true" /></i>Privacy</Link>

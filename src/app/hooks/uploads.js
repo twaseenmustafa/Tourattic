@@ -5,7 +5,7 @@ import { createUploadQueue, queueStats } from "../utils/uploadQueue";
 import { putChunk, queryStatus, waitForOnline, isOnline } from "../utils/driveTransport";
 import { convertFile, filmLanes, hashFile, photoLanes } from "../utils/convertClient";
 import { mediaType } from "../utils/mediaType";
-import { localNaive, sameFile } from "../utils/tripLogic";
+import { localNaive, sameFile, whenTaken } from "../utils/tripLogic";
 import { isMobile } from "../utils/device";
 
 // fetch() that turns dropped connections into {network:true} and HTTP errors into {status}, as the queue expects.
@@ -95,7 +95,7 @@ const makeQueue = ({ onChange }) => createUploadQueue({
     return { blob, meta };
   },
   onFinalize: async (item, result) => {
-    const { media, same } = await tripApi(item, "media", { fileId: result?.id, originalBytes: item.file.size, exifTime: item.meta.exifTime, localTime: localNaive(item.file.lastModified), width: item.meta.width, height: item.meta.height, ...(item.cover && { cover: true }), ...(item.keep && { keep: true }) });
+    const { media, same } = await tripApi(item, "media", { fileId: result?.id, originalBytes: item.file.size, exifTime: item.meta.exifTime, localTime: localNaive(item.file.lastModified), width: item.meta.width, height: item.meta.height, ...(item.file.far && { zone: new Date(item.file.lastModified).getTimezoneOffset() }), ...(item.cover && { cover: true }), ...(item.keep && { keep: true }) });
     if (item.meta.onDisk) item.meta.drop();
     item.same = same && media;
     item.row = { ...media, ...tileOf(item), code: item.code, at: Date.now() };
@@ -188,6 +188,7 @@ const tileOf = (i) => {
 // From a link: the album shows it when it is there, as this phone has no picture of it.
 const ready = (i) => i.uploadSize != null && !(i.file.far && !i.row) && i.status !== "error" && !i.gone;
 const NONE = [];
+const mimeOf = (i) => mediaType(i.blob) || mediaType(i.file);
 let before = []; // sent in an earlier round
 let arrived = new Map(); // trip code → photos and videos, sent or on their way
 let shape = "", last = 0;
@@ -203,7 +204,7 @@ function gather(items, end) {
   before.forEach(put);
   for (const i of items) {
     if (!ready(i)) continue;
-    put(i.row || (i.coming ||= { ...tileOf(i), code: i.code, id: `up-${i.id}`, coming: true, name: i.name, mime: mediaType(i.blob) || mediaType(i.file), takenAt: `${i.meta.exifTime || localNaive(i.file.lastModified) || new Date().toISOString().slice(0, 19)}Z`, bytes: i.uploadSize, width: i.meta.width, height: i.meta.height }));
+    put(i.row || (i.coming ||= { ...tileOf(i), code: i.code, id: `up-${i.id}`, coming: true, name: i.name, mime: mimeOf(i), takenAt: whenTaken({ name: i.name, video: mimeOf(i).startsWith("video/"), ownTime: i.meta.exifTime, fileTime: localNaive(i.file.lastModified) }, i.trip?.startsOn, i.trip?.endsOn), bytes: i.uploadSize, width: i.meta.width, height: i.meta.height }));
   }
   arrived = all;
 }

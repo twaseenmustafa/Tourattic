@@ -2,8 +2,8 @@ import { after } from "next/server";
 import { db, logActivity, must } from "@/app/lib/server/db";
 import { driveFetch } from "@/app/lib/server/google";
 import { HttpError, json, readBody, route, tripByCode, viewer } from "@/app/lib/server/trips";
-import { COLUMNS, FILE_FIELDS, addMedia, idsInDrive, mediaRow } from "@/app/lib/server/media";
-import { HASH, driveFileBelongs, validNaiveTime } from "@/app/utils/tripLogic";
+import { COLUMNS, FILE_FIELDS, addMedia, idsInDrive, mediaRow, videoTime } from "@/app/lib/server/media";
+import { HASH, driveFileBelongs, timeKnown, validNaiveTime } from "@/app/utils/tripLogic";
 
 export const dynamic = "force-dynamic";
 
@@ -66,7 +66,8 @@ export const POST = route(async (req, { params }) => {
   }
   if (!driveFileBelongs(file, trip, memberId)) throw new HttpError(403, "This file does not belong to this trip.");
 
-  const row = mediaRow(file, trip, b);
+  let row = mediaRow(file, trip, b);
+  if (Number.isInteger(b.zone) && Math.abs(b.zone) <= 840 && row.mime_type.startsWith("video/") && !timeKnown(row.taken_at)) row = mediaRow(file, trip, { ...b, exifTime: await videoTime(file, trip, b.zone) });
   const { m, same, added } = await addMedia(row, trip, { keep: b.keep === true, sure: Boolean(validNaiveTime(b.exifTime)), mayReplace: (old) => isOwner || old.member_id === memberId });
   if (added) after(() => logActivity("uploaded", { trip_id: trip.id, member_id: memberId, detail: { media_id: m.id, bytes: row.stored_bytes } }));
   // "My own photo" on the ticket: the maker chose it, so everyone with the link may see this one.

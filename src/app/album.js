@@ -2,9 +2,11 @@
 // Photos by day, the big photo, and the story of a day. Used by the trip page and by Photos.
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { captions, measureImage, pickHighlights } from "./utils/highlights";
+import { coloursOf, tonesOf } from "./utils/colours";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { ArrowRight, Check, ChevronLeft, ChevronRight, ChevronUp, Clock, Pause, Download, Image as ImageIcon, Link2, Minus, Play, Plus, Share2, Trash2, X } from "lucide-react";
+import { timeKnown } from "./utils/tripLogic";
 import { useZoom } from "./zoom";
 import { isApplePhone, savesByShare } from "./utils/device";
 import { download, getFile, loaded, picture, setRank, shareFiles } from "./utils/saveFile";
@@ -377,7 +379,7 @@ export function Viewer({ list, start, seen, about, onClose, onGone }) {
 
   const taken = new Date(m.takenAt);
   const hour = taken.getUTCHours();
-  const when = `${hour % 12 || 12}:${String(taken.getUTCMinutes()).padStart(2, "0")} ${hour < 4 ? "at night" : hour < 12 ? "in the morning" : hour < 17 ? "in the afternoon" : hour < 20 ? "in the evening" : "at night"}`;
+  const when = `${hour % 12 || 12}:${String(taken.getUTCMinutes()).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
   const word = isVideo(m) ? "video" : "photo";
   return (
     <Layer kind={`viewer ${details ? "open" : ""} ${zoomed ? "zoomed" : ""}`} label={`${i + 1} of ${list.length}`} onClose={onClose} onKeyDown={onKey}>
@@ -394,12 +396,12 @@ export function Viewer({ list, start, seen, about, onClose, onGone }) {
       </div>
       <i className="frame" ref={frame} />
       <div className="details" inert={!details}>
-        <div><h2>{weekday(m.takenAt)}</h2><p>{longDay(m.takenAt)}, {when}</p></div>
+        <div><h2>{weekday(m.takenAt)}</h2><p>{longDay(m.takenAt)}{timeKnown(m.takenAt) && `, ${when}`}</p></div>
         <dl className="facts-card">
-          {a.who && <div><dt>Added by</dt><dd><Person name={a.who} i={a.i} size={32} />{a.who}</dd></div>}
+          {a.who && <div><dt>By</dt><dd><Person name={a.who} i={a.i} size={32} />{a.who}</dd></div>}
           <div><dt>Trip</dt><dd>{a.trip}{a.day && `, ${a.day}`}</dd></div>
           <div><dt>Size</dt><dd className="num">{formatBytes(m.bytes)}{m.width && m.height ? ` · ${m.width} × ${m.height}` : ""}</dd></div>
-          <div><dt>File name</dt><dd className="file"><span className="cut">{m.name.slice(0, -8)}</span><span>{m.name.slice(-8)}</span></dd></div>
+          <div><dt>File</dt><dd className="file"><span className="cut">{m.name.slice(0, -8)}</span><span>{m.name.slice(-8)}</span></dd></div>
         </dl>
       </div>
       <button className="btn n low info-btn" aria-expanded={details} onClick={() => setDetails(!details)}><ChevronUp size={22} aria-hidden="true" />Details</button>
@@ -409,8 +411,8 @@ export function Viewer({ list, start, seen, about, onClose, onGone }) {
         {a.can && <button aria-label="Public link" onClick={() => setAsking("link")}><Link2 size={26} aria-hidden="true" />Link</button>}
         {a.can && <button onClick={() => setAsking("delete")}><Trash2 size={26} aria-hidden="true" />Delete</button>}
       </div>
-      {asking === "link" && <Ask title="Make a public link?" text={`Anyone with the link can see this ${word}, without joining the trip.`} yes="Make a public link" no="Cancel" onYes={publicLink} onClose={() => setAsking(null)} />}
-      {asking === "delete" && <Ask danger title={`Delete this ${word}?`} text="It leaves the album for everyone. It goes to the trip maker’s Google Drive bin." yes={`Delete ${word}`} no={`Keep ${word}`} onYes={remove} onClose={() => setAsking(null)} />}
+      {asking === "link" && <Ask title="Public link?" text={`Anyone with the link can see this ${word}.`} yes="Create link" no="Cancel" onYes={publicLink} onClose={() => setAsking(null)} />}
+      {asking === "delete" && <Ask danger title={`Delete this ${word}?`} text="It is deleted for everyone." yes={`Delete ${word}`} no={`Keep ${word}`} onYes={remove} onClose={() => setAsking(null)} />}
       {toast}
     </Layer>
   );
@@ -418,25 +420,29 @@ export function Viewer({ list, start, seen, about, onClose, onGone }) {
 
 /* ---------- a story for every day ---------- */
 
-const pictures = (day) => { const only = day.list.filter((m) => !isVideo(m)); return only.length ? only : day.list; };
+const pictures = (day) => { const only = day.list.filter((m) => !isVideo(m)), sure = only.filter((m) => timeKnown(m.takenAt)); return sure.length > 2 ? sure : only.length ? only : day.list; };
 
-export const DAY_COLOURS = ["var(--moss)", "var(--dusk)", "var(--butter)", "var(--lilac)"];
-export const DayCard = ({ title, text, i, photos, ...rest }) => {
+// One day: its photo, its name, and below them the five colours of that photo.
+export function DayCard({ title, text, photo, onColours, ...rest }) {
+  const [colours, setColours] = useState([]);
   const Tag = rest.onClick ? "button" : "div";
+  const read = (img) => { const c = coloursOf(img); if (c.length) { setColours(c); onColours?.(c); } };
+  // A picture that was there before React sends no load event.
+  const first = useCallback((img) => img?.complete && img.naturalWidth && read(img), []);
   return (
-    <Tag className="day" style={{ "--tint": DAY_COLOURS[i % 4] }} {...rest}>
-      <span className="slab">{title}</span><span>{text}</span>
-      {photos.map((src, n) => <img key={src} className={`p${n + 3 - photos.length}`} src={src} alt="" loading="lazy" onError={(e) => (e.target.hidden = true)} />)}
+    <Tag className="day" {...rest}>
+      <span className="day-pic"><img ref={first} src={photo} alt="" onLoad={(e) => read(e.target)} onError={(e) => (e.target.hidden = true)} /></span>
+      <span className="day-name"><span className="slab">{title}</span><span>{text}</span></span>
+      <span className="strip" aria-hidden="true">{Array.from({ length: 5 }, (_, i) => <i key={i} style={{ background: colours[i % colours.length] }} />)}</span>
     </Tag>
   );
-};
-export function DayCards({ days, onOpen }) {
+}
+export function DayCards({ days, onOpen, onTones }) {
   return (
     <div className="days" role="group" aria-label="Stories">
       {days.map((d, i) => {
-        const all = pictures(d);
-        const three = [...new Set([all.at(-1), all[all.length >> 1], all[0]])];
-        return <DayCard key={d.key} i={i} title={d.title || "The story"} text={shortDay(d.key)} photos={three.map(small)} aria-label={`Story of ${d.title || longDay(d.key)}`} onClick={() => onOpen(i)} />;
+        const all = pictures(d), n = /^Day /.test(d.title);
+        return <DayCard key={d.key} title={n ? d.title : shortDay(d.key)} text={n ? shortDay(d.key) : weekday(d.key)} photo={small(all[all.length >> 1])} onColours={i ? undefined : (c) => onTones(tonesOf(c))} aria-label={`Story of ${d.title || longDay(d.key)}`} onClick={() => onOpen(i)} />;
       })}
     </div>
   );
@@ -528,7 +534,7 @@ export function Story({ days, start, names = {}, onClose }) {
             {all.map((x, n) => <i key={x.m.id} className={n < p ? "on" : ""}>{n === p && <b key={`${d}-${p}`} style={{ animationPlayState: running ? "running" : "paused" }} onAnimationEnd={() => go(1)} />}</i>)}
           </div>
           <div className="row">
-            <div className="grow"><p className="strong cut">{day.title || weekday(day.key)}</p><p className="small cut">{shortDay(day.key)} · {clock(now.m)}{by ? ` · by ${by}` : ""}</p></div>
+            <div className="grow"><p className="strong cut">{day.title || weekday(day.key)}</p><p className="small cut">{shortDay(now.m.takenAt)}{timeKnown(now.m.takenAt) && ` · ${clock(now.m)}`}{by ? ` · by ${by}` : ""}</p></div>
             <button className="round" aria-label={stopped ? "Play" : "Pause"} onClick={() => setStopped(!stopped)}>{stopped ? <Play size={22} aria-hidden="true" /> : <Pause size={22} aria-hidden="true" />}</button>
             <button className="round" data-focus aria-label="Close" onClick={onClose}><X size={24} aria-hidden="true" /></button>
           </div>

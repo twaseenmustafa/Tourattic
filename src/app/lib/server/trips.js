@@ -87,7 +87,7 @@ export const lookValue = (v) => {
 };
 export const pinValue = (v) => {
   if (v == null || v === "") return null;
-  if (!/^\d{4,8}$/.test(String(v))) throw new HttpError(400, "PIN must be 4–8 digits.");
+  if (!/^\d{4,8}$/.test(String(v))) throw new HttpError(400, "The code needs 4 to 8 digits.");
   return String(v);
 };
 

@@ -327,3 +327,18 @@ test("a photo refused because old bytes were still arriving is sent after all", 
   await q.whenIdle();
   assert.equal(q.items[0].status, "done");
 });
+
+test("a file that Drive has whole but never finishes is started again, without asking in a tight circle", async () => {
+  const g = fakeGoogle();
+  let asked = 0;
+  const first = "https://upload.example/session/1";
+  const transport = { ...g.transport,
+    putChunk: async (url, ...a) => (url === first ? (asked++, { status: 308, range: `bytes=0-${KB - 1}` }) : g.transport.putChunk(url, ...a)),
+    queryStatus: async (url, ...a) => (url === first ? (asked++, { status: 308, range: `bytes=0-${KB - 1}` }) : g.transport.queryStatus(url, ...a)) };
+  const done = [];
+  const q = createUploadQueue({ transport, prepare: async (i) => ({ blob: i.file, meta: {} }), onFinalize: async (i) => { done.push(i.name); }, sleep: () => new Promise((r) => setImmediate(r)) });
+  q.add([makeFile("a.jpg", KB, 3)]);
+  while (!done.length && asked < 50) await new Promise((r) => setTimeout(r, 2));
+  assert.deepEqual(done, ["a.jpg"]);
+  assert.ok(asked <= 6, `asked ${asked} times`);
+});

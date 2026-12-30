@@ -11,7 +11,7 @@ export const metadata = { title: "Log in · Tourattic" };
 const ERRORS = {
   missing_scope: "Tourattic needs the Google Drive box ticked on the Google screen. Please sign in again and tick it.",
   access_denied: "Sign-in was stopped. Try again when you are ready.",
-  not_set_up: "Google sign-in is not set up yet. Add the Google Client ID and secret to .env.local, then restart the app.",
+  not_set_up: "Google sign-in is not set up yet.",
 };
 
 export default async function SignIn({ searchParams }) {

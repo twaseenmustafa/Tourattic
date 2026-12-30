@@ -18,7 +18,7 @@ async function ask(path, query, keys) {
     const reason = (await r.json().catch(() => ({}))).error?.errors?.[0]?.reason;
     const busy = r.status === 429 || r.status >= 500 || /rateLimitExceeded/i.test(reason);
     if (busy && attempt < 3) { await new Promise((go) => setTimeout(go, 400 * 2 ** attempt + Math.random() * 400)); continue; }
-    if (r.status === 404) throw new HttpError(404, "This link is private. In Google Drive, open Share and choose “Anyone with the link”.");
+    if (r.status === 404) throw new HttpError(404, "This link is private. In Google Drive, share it as “Anyone with the link”.");
     console.error("public Drive read failed:", r.status, reason); // never the address: it holds the key
     throw new HttpError(busy ? 503 : 502, "Google Drive did not answer. Please try again in a minute.");
   }

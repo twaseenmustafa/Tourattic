@@ -57,10 +57,10 @@ export default function Photos() {
       <Early url={FIRST} />
       <header className="page-title"><h1>Photos & videos</h1>{media?.length > 0 && <span className="only-wide">{Zoom}</span>}</header>
       {!media ? (
-        error ? <Empty who="mountain" title="This page did not open" text={error}><button className="btn" onClick={() => load(0)}>Try again</button></Empty>
+        error ? <Empty who="mountain" title="Could not open" text={error}><button className="btn" onClick={() => load(0)}>Try again</button></Empty>
           : <div className="photos normal photos-bleed" role="status" aria-label="Opening">{[1.5, 0.8, 1, 0.75, 1.4, 1.1, 1.6, 0.7].map((r, i) => <div key={i} className="tile bone" style={{ "--r": r }} />)}</div>
       ) : media.length === 0 ? (
-        <Empty who="cloud" title="Nothing here yet" text="Photos and videos from all your trips come here." />
+        <Empty who="cloud" title="Nothing here yet" />
       ) : (
         <div className="photos-bleed" {...pinch}>
           {days.map(([key, list]) => <DayPart key={key} title={weekday(key)} text={`${longDay(key)}${key.startsWith(year) ? "" : ` ${key.slice(0, 4)}`} · ${[...new Set(list.map((m) => m.trip))].join(", ")}`} list={list} size={size} onTap={openPhoto} />)}

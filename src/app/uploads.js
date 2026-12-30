@@ -46,7 +46,7 @@ export default function Uploads() {
 
   if (asking && !layer) return <Twice items={items.filter((i) => i.same)} />;
   const offline = busy && stats.paused > 0;
-  const words = offline ? `No internet. ${toGo(stats)} to go` : busy ? `Sending ${stats.done} of ${stats.count}` : stats.failed ? `${stats.failed} not sent` : stats.same === stats.count ? "Already in the album" : "All sent";
+  const words = offline ? "No internet" : busy ? `Sending ${stats.done} of ${stats.count}` : stats.failed ? `${stats.failed} not sent` : stats.same === stats.count ? "Already added" : "All sent";
   return (
     <>
       <button className="going" onClick={() => open({ code })} aria-label={`${words}. Show more`}>
@@ -63,17 +63,15 @@ export default function Uploads() {
 
 // Everything else is sent. What the album has already waits for one answer, and without one it stays out.
 function Twice({ items }) {
-  const one = items.length === 1, videos = items.filter((i) => i.video).length;
-  const room = items.reduce((s, i) => s + (i.same.bytes || i.same.uploadSize || i.size), 0);
+  const videos = items.filter((i) => i.video).length;
   const twin = (i) => { const id = i.same.row?.id || i.same.id; return typeof id === "string" ? `/api/t/${i.code}/media/${id}?v=thumb` : null; };
   return (
-    <section className="twice" role="status" aria-label="Already in the album">
+    <section className="twice" role="status" aria-label="Already added">
       <div className="twice-top">
-        <div className="twice-pics" aria-hidden="true">{items.slice(0, 3).map((i) => <span key={i.id} className="ph">{twin(i) && <img src={twin(i)} alt="" />}</span>)}</div>
-        <div><h2>{one ? `This ${videos ? "video" : "photo"} is already in the album` : `${howMany(items.length - videos, videos)} are already in the album`}</h2>
-          <p className="muted">Without {one ? "the copy" : "the copies"}, {formatBytes(room)} stay free for everyone and the album stays fast.</p></div>
+        <div className="twice-pics" aria-hidden="true">{items.slice(0, 3).map((i) => <span key={i.id} className="ph">{twin(i) && <img src={twin(i)} alt="" />}</span>)}<i><Check size={16} strokeWidth={3} /></i></div>
+        <div><h2>Already added</h2><p className="muted num">{howMany(items.length - videos, videos)}</p></div>
       </div>
-      <div className="twice-ways"><button className="btn low" onClick={() => clearSent()}>Leave {one ? "it" : "them"} out</button><button className="btn s low" onClick={keepBoth}>Keep both</button></div>
+      <div className="twice-ways"><button className="btn low" onClick={() => clearSent()}>Skip</button><button className="btn s low" onClick={keepBoth}><Plus size={20} aria-hidden="true" />Add again</button></div>
     </section>
   );
 }
@@ -98,15 +96,15 @@ function Sending({ items, here, onClose, onLeave }) {
   const full = bad.find((i) => /Drive is full/.test(i.error));
   const closed = bad.find((i) => /Uploads are closed/.test(i.error));
   const toTrip = () => { if (here) return onClose(); onLeave(); router.replace(`/t/${items[0].code}`); };
-  const see = (kind = "") => <button className={`btn wide ${kind}`} onClick={toTrip}><ArrowRight size={22} aria-hidden="true" />{here ? "Back to the album" : "See the album"}</button>;
+  const see = (kind = "") => <button className={`btn wide ${kind}`} onClick={toTrip}><ArrowRight size={22} aria-hidden="true" />See album</button>;
   const again = <button className="btn wide" onClick={retryFailed}><RotateCcw size={22} aria-hidden="true" />Try again</button>;
-  const drop = <button className="btn q wide" onClick={() => { onClose(); clearSent({ failed: true }); }}>Do not send {bad.length === 1 ? "it" : "them"}</button>;
+  const drop = <button className="btn q wide" onClick={() => { onClose(); clearSent({ failed: true }); }}>Skip {bad.length === 1 ? "it" : bad.length}</button>;
   const more = <button className="btn s wide" onClick={() => box.click()}><Plus size={22} aria-hidden="true" />Add more</button>;
   const near = items.findIndex((i) => i.status !== "done");
 
   let body, buttons;
   if (busy && stats.paused) {
-    body = <Empty who="mountain" title="No internet" text="It starts again by itself."><div style={{ width: "min(342px, 100%)" }}><div className="meter"><i style={{ width: `${stats.fraction * 100}%` }} /></div><p className="num" style={{ marginTop: 12 }}>{stats.done} of {stats.count} are safe</p></div></Empty>;
+    body = <Empty who="mountain" title="No internet" text="Continues by itself"><div style={{ width: "min(342px, 100%)" }}><div className="meter"><i style={{ width: `${stats.fraction * 100}%` }} /></div><p className="num" style={{ marginTop: 12 }}>{stats.done} of {stats.count} sent</p></div></Empty>;
     buttons = see("s");
   } else if (busy) {
     body = (
@@ -115,25 +113,25 @@ function Sending({ items, here, onClose, onLeave }) {
           <Ring part={stats.fraction} />
           <div><span className="slab num">{stats.done}</span><span className="muted num">of {stats.count} sent</span></div>
         </div>
-        <div className="words"><h2 className="num" style={{ fontSize: 30 }}>{toGo(stats)} to go</h2><p className="muted">You can look around. Only keep Tourattic open.</p></div>
+        <div className="words"><h2 className="num" style={{ fontSize: 30 }}>{toGo(stats)} left</h2><p className="muted">Keep Tourattic open</p></div>
         <div className="sent">{items.slice(Math.max(0, Math.min(near - 3, items.length - 8)), Math.max(8, near + 5)).map((i) => <Thumb key={i.id} item={i} />)}</div>
       </div>
     );
     buttons = <>{see()}{more}</>;
   } else if (full) {
-    body = <Empty who="mountain" title={trip.isOwner ? "Your Drive is full" : `${maker}’s Drive is full`} text={trip.isOwner ? "Everything is still on your phone. Make space in Google Drive." : `Everything is still on your phone. Ask ${maker} to make space.`} />;
+    body = <Empty who="mountain" title={trip.isOwner ? "Your Drive is full" : `${maker}’s Drive is full`} text={trip.isOwner ? "Make space, then try again." : `Ask ${maker} to make space.`} />;
     buttons = <>{again}{drop}</>;
   } else if (closed) {
-    body = <Empty who="cloud" title="Adding is off" text={trip.isOwner ? "Turn on “Friends can add” in Options." : `${maker} closed this album. You can still look and save.`} />;
+    body = <Empty who="cloud" title="Adding is off" text={trip.isOwner ? "Turn it on in Options." : "You can still look and save."} />;
     buttons = <>{see()}{drop}</>;
   } else if (bad.length) {
-    body = <Empty who="mountain" title={`${bad.length} not sent`} text={bad.some((i) => i.file.far) ? null : bad.length === 1 ? "It is still on your phone." : "They are still on your phone."}><ul className="small" style={{ maxWidth: 342 }}>{bad.slice(0, 4).map((i) => <li key={i.id}><span className="strong">{i.name}</span>: {i.error}</li>)}</ul></Empty>;
+    body = <Empty who="mountain" title={`${bad.length} not sent`} text={bad.some((i) => i.file.far) ? null : "Still on your phone"}><ul className="small" style={{ maxWidth: 342 }}>{bad.slice(0, 4).map((i) => <li key={i.id}><span className="strong">{i.name}</span>: {i.error}</li>)}</ul></Empty>;
     buttons = <>{again}{drop}</>;
   } else {
     const fresh = items.filter((i) => !i.same), videos = fresh.filter((i) => i.video).length;
-    const twice = stats.same > 0 && `${stats.same} ${stats.same === 1 ? "was" : "were"} already in the album.`;
-    body = <Empty who="sun" title={fresh.length ? `${fresh.length > 1 ? "All " : ""}${howMany(fresh.length - videos, videos)} sent` : "Already in the album"} text={[fresh.length > 0 && twice, stats.saved > 1e6 && `You saved ${formatBytes(stats.saved)} of mobile data.`].filter(Boolean).join(" ") || null} />;
-    buttons = <>{see()}{twice ? <button className="btn s wide" onClick={keepBoth}>Keep {stats.same === 1 ? "the copy" : "the copies"} too</button> : more}</>;
+    const twice = stats.same > 0 && `${stats.same} already added`;
+    body = <Empty who="sun" title={fresh.length ? `${howMany(fresh.length - videos, videos)} sent` : "Already added"} text={[fresh.length > 0 && twice, stats.saved > 1e6 && `${formatBytes(stats.saved)} of data saved`].filter(Boolean).join(" · ") || null} />;
+    buttons = <>{see()}{twice ? <button className="btn s wide" onClick={keepBoth}><Plus size={22} aria-hidden="true" />Add again</button> : more}</>;
   }
   return (
     <Layer kind="page-layer" label="Sending" onClose={onClose}>

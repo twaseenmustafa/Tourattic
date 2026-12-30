@@ -11,8 +11,9 @@ import { Crew } from "../../crew/crew";
 import { Menu } from "../../menu";
 import { TripOptions } from "../../options";
 import { FileInput, showSending } from "../../uploads";
+import { Drop, takeFiles } from "../../drop";
 import { FromDrive } from "../../fromdrive";
-import { forget, moveUploads, useArrived, useUploads, withLook } from "../../hooks/uploads";
+import { forget, moveUploads, useArrived, useUploads, withLook, sendFiles } from "../../hooks/uploads";
 import { albumDays, dateRange, driveLink } from "../../utils/tripLogic";
 import { startZip } from "../../hooks/zips";
 import { planZip, saveBlob, worker } from "../../utils/zipDownload";
@@ -53,7 +54,7 @@ export default function TripPage({ code, given }) {
   }, [given, code, load]);
 
   if (error?.status === 404 || (trip?.expired && !trip.member && !trip.isOwner)) return <div className="full"><div className="top"><Brand /></div><Empty who="mountain" title="This link ended" text="Ask your friend to send a new one." /></div>;
-  if (error) return <div className="full"><div className="top"><Brand /></div><Empty who="mountain" title="The album did not open" text={error.message}><button className="btn" onClick={() => load()}>Try again</button></Empty></div>;
+  if (error) return <div className="full"><div className="top"><Brand /></div><Empty who="mountain" title="Could not open" text={error.message}><button className="btn" onClick={() => load()}>Try again</button></Empty></div>;
   if (!trip) return <Opening />;
   if (!trip.member && !trip.isOwner) return <Invitation code={code} trip={trip} error={authError} onJoined={load} />;
   return <Album code={code} trip={trip} reload={load} />;
@@ -123,11 +124,11 @@ function Invitation({ code, trip, error: authError, onJoined }) {
       <form className="full" onSubmit={joinByName}>
         <div className="top"><button type="button" className="btn s low" onClick={() => setByName(false)}><ChevronLeft size={22} aria-hidden="true" />Back</button><span className="slab cut">{trip.name}</span></div>
         <div className="name-page">
-          <h1>What is your name?</h1>
-          <div className="field"><label htmlFor="name">Your name</label><input id="name" autoFocus value={name} maxLength={40} autoComplete="given-name" enterKeyHint="go" onChange={(e) => setName(e.target.value)} /></div>
+          <h1>Your name?</h1>
+          <div className="field"><label className="sr" htmlFor="name">Your name</label><input id="name" autoFocus value={name} maxLength={40} autoComplete="given-name" enterKeyHint="go" onChange={(e) => setName(e.target.value)} /></div>
           {problem}
           <button className="btn wide" disabled={busy || !name.trim()}><ArrowRight size={22} aria-hidden="true" />{busy ? "Joining…" : "Join trip"}</button>
-          {trip.google && !inApp && <button type="button" className="btn q wide" onClick={() => setByName(false)}>Use Google instead</button>}
+          {trip.google && !inApp && <button type="button" className="btn q wide" onClick={() => setByName(false)}>Use Google</button>}
         </div>
       </form>
     );
@@ -152,10 +153,10 @@ function Invitation({ code, trip, error: authError, onJoined }) {
               <div id="pin-error" aria-live="polite">{pinError && <p className="error"><Lock size={20} aria-hidden="true" />{pinError}</p>}</div>
             </div>
           )}
-          <p className="small">Join to see all photos and videos, and add yours</p>
+          <p className="small">See everything. Add yours.</p>
           {problem}
           {google && <button className="btn wide" disabled={!ready} onClick={() => go("google")}><GoogleG />Continue with Google</button>}
-          <button className={`btn wide ${google ? "q" : ""}`} disabled={!ready} onClick={() => go("name")}>Join with only a name</button>
+          <button className={`btn wide ${google ? "q" : ""}`} disabled={!ready} onClick={() => go("name")}>Join with a name</button>
         </div>
       </div>
     </main>
@@ -168,6 +169,7 @@ function Album({ code, trip, reload }) {
   const { data, at, error, load } = useKept(`/api/t/${code}/media`);
   const [own, setOwn] = useState(() => lastAnswer("/api/trips").data?.trips.find((t) => t.code === code)); // the maker's own details of this trip, for Share and Options
   const [person, setPerson] = useState(null);
+  const [tones, setTones] = useState(null); // the colours of the first day, for the top of the page
   const [picks, setPicks] = useState(null); // Set of ids while picking photos
   const [gone, setGone] = useState(() => new Set()); // deleted a moment ago
   const [size, pinch, Zoom] = usePhotoSize();
@@ -190,6 +192,10 @@ function Album({ code, trip, reload }) {
     addEventListener("paste", paste);
     return () => removeEventListener("paste", paste);
   }, [links, layer, open]);
+
+  const album = { code, name: trip.name, maker: first(trip.isOwner ? null : trip.ownerName), isOwner: trip.isOwner, startsOn: trip.startsOn, endsOn: trip.endsOn };
+  const add = (files) => (trip.uploadsOpen ? sendFiles(files, album) : open({ kind: "closed" }));
+  useEffect(() => { const files = takeFiles(code); if (files.length) add(files); }, [code]);
 
   // Made ready while people look around, so saving, stories and films start at once.
   useEffect(() => { pieces.grant(code); worker().catch(() => {}); }, [code]);
@@ -220,7 +226,7 @@ function Album({ code, trip, reload }) {
     return days.map((d) => {
       const list = (person ? d.list.filter((m) => m.memberId === person) : d.list).slice(0, room);
       room -= list.length;
-      return { ...d, list, text: d.key === "other" ? "Taken before or after the trip" : d.title && `${weekday(d.key)},\n${longDay(d.key)}` };
+      return { ...d, list, text: d.key === "other" || !d.title ? null : d.title === longDay(d.key) ? weekday(d.key) : `${weekday(d.key)},\n${longDay(d.key)}` };
     }).filter((d) => d.list.length);
   }, [days, person, whole]);
   const picking = useRef(false);
@@ -237,12 +243,12 @@ function Album({ code, trip, reload }) {
   const openStory = (n) => { const i = stories.findIndex((d) => d.key === cards[n].key); i < 0 ? showSending() : open({ kind: "story", i }); };
   const dayOf = useMemo(() => Object.fromEntries(sentDays.flatMap((d) => d.list.map((m) => [m.id, d]))), [sentDays]);
 
-  if (error && !data) return <div className="full"><div className="top"><Brand /></div><Empty who="mountain" title="The album did not open" text={error}><button className="btn" onClick={load}>Try again</button></Empty></div>;
+  if (error && !data) return <div className="full"><div className="top"><Brand /></div><Empty who="mountain" title="Could not open" text={error}><button className="btn" onClick={load}>Try again</button></Empty></div>;
   if (!data) return <Opening />;
 
-  const maker = first(trip.isOwner ? null : trip.ownerName);
+  const { maker } = album;
   const Add = <button className="btn" onClick={() => (trip.uploadsOpen ? files.current.click() : open({ kind: "closed" }))}><Plus size={22} aria-hidden="true" />Add photos & videos</button>;
-  const FromLink = links && <button className="btn q low" onClick={() => open({ kind: "drive" })}><LinkIcon size={22} aria-hidden="true" />From a Drive link</button>;
+  const FromLink = links && <button className="btn q low" onClick={() => open({ kind: "drive" })}><LinkIcon size={22} aria-hidden="true" />Add from Drive</button>;
   const picker = person && people.find((p) => p.id === person);
   const said = (when) => [when, countOf(all)].filter(Boolean).join(" · ");
   const save = (list) => open({ kind: "save", list });
@@ -251,13 +257,14 @@ function Album({ code, trip, reload }) {
 
   return (
     <div className={trip.isOwner ? "app own" : ""}>
-      <FileInput box={files} trip={{ code, name: trip.name, maker, isOwner: trip.isOwner }} />
+      <FileInput box={files} trip={album} />
+      <Drop onFiles={add} say={say} />
       {trip.isOwner && <Menu wideOnly />}
       <div>
         {picks ? (
-          <div className="top pick-top"><button className="btn s low" onClick={stop}><X size={22} aria-hidden="true" />Cancel</button><h1 className="slab num" aria-live="polite">{picks.size ? `${picks.size} picked` : "Pick what you want"}</h1></div>
+          <div className="top pick-top"><button className="btn s low" onClick={stop}><X size={22} aria-hidden="true" />Cancel</button><h1 className="slab num" aria-live="polite">{picks.size ? `${picks.size} selected` : "Select"}</h1></div>
         ) : (
-          <header className="hero">
+          <header className={`hero ${tones ? "toned" : ""}`} style={tones}>
             <div className="top">
               {trip.isOwner ? (
                 <>
@@ -272,20 +279,20 @@ function Album({ code, trip, reload }) {
             <div className="inner">
               <div><h1 style={fit(trip.name)}>{trip.name}</h1><p aria-live="polite">{picker ? `${countOf(shown)} by ${picker.name}` : <><span className="only-phone">{said(dateRange(trip.startsOn, trip.endsOn, "short"))}</span><span className="only-wide">{said(dateRange(trip.startsOn, trip.endsOn))}</span></>}</p></div>
               {all.length > 0 && <div className="do">{Add}<button className="btn w" disabled={!media.length} onClick={saveAll}><Download size={22} aria-hidden="true" />Save all</button></div>}
-              {all.length > 0 && <div className="only-wide" style={{ display: "contents" }}><DayCards days={cards} onOpen={openStory} /></div>}
+              {all.length > 0 && <div className="only-wide" style={{ display: "contents" }}><DayCards days={cards} onOpen={openStory} onTones={setTones} /></div>}
             </div>
           </header>
         )}
 
         {all.length === 0 ? (
-          sending ? <Empty who="sun" title="On their way" text="Your photos and videos come here one by one." /> : <Empty who="cloud" title="The album is empty" text="Be the first to add photos and videos.">{Add}{FromLink}</Empty>
+          sending ? <Empty who="sun" title="On the way" /> : <Empty who="cloud" title="Nothing here yet" text={<span className="only-wide">Drop photos & videos here</span>}>{Add}{FromLink}</Empty>
         ) : (
           <main className={`album ${picks ? "picking" : ""}`} {...pinch}>
-            {!picks && <DayCards days={cards} onOpen={openStory} />}
+            {!picks && <DayCards days={cards} onOpen={openStory} onTones={setTones} />}
             {!picks && links && <div className="only-phone from-link">{FromLink}</div>}
             <div className="friends-row">
               {people.length > 1 && <Friends members={people} picked={person} onPick={showOnly} />}
-              <div className="tools">{picks ? <button className="btn" disabled={!picks.size} onClick={() => save(media.filter((m) => picks.has(m.id)))}><Download size={22} aria-hidden="true" />Save {picks.size || ""}</button> : <>{FromLink}<button className="btn q low" onClick={() => keepPlace(() => setPicks(new Set()))}><CircleCheck size={22} aria-hidden="true" />Pick some</button></>}{Zoom}</div>
+              <div className="tools">{picks ? <button className="btn" disabled={!picks.size} onClick={() => save(media.filter((m) => picks.has(m.id)))}><Download size={22} aria-hidden="true" />Save {picks.size || ""}</button> : <>{FromLink}<button className="btn q low" onClick={() => keepPlace(() => setPicks(new Set()))}><CircleCheck size={22} aria-hidden="true" />Select</button></>}{Zoom}</div>
             </div>
             {parts.map((d) => <DayPart key={d.key} title={d.title} text={d.text} list={d.list} size={size} picks={picks} names={names} quiet={sending} onTap={tap} onHold={hold} />)}
           </main>
@@ -302,8 +309,8 @@ function Album({ code, trip, reload }) {
       )}
       {layer?.kind === "story" && <Story days={stories} start={layer.i} names={names} onClose={close} />}
       {layer?.kind === "save" && <Save code={code} trip={trip} all={media} list={layer.list} days={sentDays} names={names} say={say} onClose={close} onPick={() => { close(); setPicks(new Set()); }} onSaved={stop} />}
-      {layer?.kind === "drive" && <FromDrive trip={{ code, name: trip.name, maker, isOwner: trip.isOwner }} link={layer.link} onClose={close} />}
-      {layer?.kind === "closed" && <Layer label="Adding is off" onClose={close}><div><Closed trip={trip} maker={maker} onClose={close} /></div></Layer>}
+      {layer?.kind === "drive" && <FromDrive trip={album} link={layer.link} onClose={close} />}
+      {layer?.kind === "closed" && <Layer label="Adding is off" onClose={close}><div><Closed trip={trip} onClose={close} /></div></Layer>}
       {own && layer?.kind === "share" && <ShareTrip trip={own} onClose={close} />}
       {own && ["options", "pin", "ends", "cover", "friends", "newLink", "delete"].includes(layer?.kind) && (
         <TripOptions trip={own} page={layer.kind} open={(kind) => open({ kind })} onClose={close} say={say}
@@ -314,11 +321,11 @@ function Album({ code, trip, reload }) {
   );
 }
 
-const Closed = ({ trip, maker, onClose }) => (
+const Closed = ({ trip, onClose }) => (
   <div className="mid" style={{ padding: 0 }}>
     <Crew who={0} />
-    <div className="words"><h2>Adding is off</h2><p className="muted">{trip.isOwner ? "Turn on “Friends can add” in Options." : `${maker} closed this album. You can still look and save.`}</p></div>
-    <button className="btn wide" data-focus onClick={onClose}>See the album</button>
+    <div className="words"><h2>Adding is off</h2><p className="muted">{trip.isOwner ? "Turn it on in Options." : "You can still look and save."}</p></div>
+    <button className="btn wide" data-focus onClick={onClose}>OK</button>
   </div>
 );
 
@@ -371,7 +378,7 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
       }
       await new Promise((r) => setTimeout(r, i < light.length ? 200 : 500));
     }
-    if (!gone.current) finish(phone ? "Sent to your Downloads. Your gallery shows them too." : "Sent to your Downloads.");
+    if (!gone.current) finish("Saving to Downloads");
   }
   async function prepare(i) {
     setBusy("get");
@@ -381,16 +388,16 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
       for await (const f of getFiles(groups[i])) setGot({ n: files.push(f), of: groups[i].length });
       setReady({ i, files });
     } catch {
-      say("They did not arrive. Check the internet and try again.");
+      say("Did not load. Try again.");
     }
     setBusy(null);
   }
   async function shareReady() {
     const r = await shareFiles(ready.files);
     if (r === "closed" || r === "again") return;
-    if (r === "no") return say("This phone could not save them that way. Use “As one ZIP file”.");
+    if (r === "no") return say("Did not work. Use “ZIP file”.");
     if (groups[ready.i + 1]) prepare(ready.i + 1);
-    else finish("Saved to your gallery.");
+    else finish("Saved");
   }
   const toGallery = () => (gallery ? prepare(0) : oneByOne());
   const zipAll = () => (parts.length === 1 ? zipPart(0) : setZip(true));
@@ -399,27 +406,27 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
       <i>{icon}</i><span className="grow"><b>{title}</b><small>{text}</small></span><ChevronRight size={22} aria-hidden="true" />
     </button>
   );
-  const gal = way(<Smartphone size={24} aria-hidden="true" />, "To my gallery", "Photos and videos one by one, with your other photos.", toGallery, true);
-  const z = way(<FolderArchive size={24} aria-hidden="true" />, "As one ZIP file", phone ? "One file with everything. Good for a computer." : "One file with everything inside. Easy to keep.", zipAll, !phone);
-  const one = way(<Download size={24} aria-hidden="true" />, "One by one", "Every photo and video comes as its own file.", oneByOne, false);
+  const gal = way(<Smartphone size={24} aria-hidden="true" />, "Gallery", "With your other photos", toGallery, true);
+  const z = way(<FolderArchive size={24} aria-hidden="true" />, "ZIP file", "All in one file", zipAll, !phone);
+  const one = way(<Download size={24} aria-hidden="true" />, "Separate files", "One by one", oneByOne, false);
   const first = phone ? [gal, z] : [z, one];
 
   let body;
   if (busy === "get") {
-    body = <><p className="muted num" role="status">Getting {got.n} of {got.of}…</p><div className="meter"><i style={{ width: `${(got.n / got.of) * 100}%` }} /></div></>;
+    body = <><p className="muted num" role="status">Loading {got.n} of {got.of}</p><div className="meter"><i style={{ width: `${(got.n / got.of) * 100}%` }} /></div></>;
   } else if (ready) {
     const g = groups[ready.i], startAt = groups.slice(0, ready.i).flat().length;
     const saveAs = `Save ${g.length === 1 ? (isVideo(g[0]) ? "Video" : "Image") : `${g.length} ${g.every(isVideo) ? "Videos" : g.some(isVideo) ? "Items" : "Images"}`}`; // the words on an iPhone
     body = <>
-      <p className="muted num">{groups.length > 1 ? `${startAt + 1}–${startAt + g.length} of ${target.length} are ready.` : `${countOf(g)} ready.`}</p>
+      <p className="muted num">{groups.length > 1 ? `${startAt + 1}–${startAt + g.length} of ${target.length} ready` : `${countOf(g)} ready`}</p>
       <button className="btn wide" data-focus onClick={shareReady}><Download size={22} aria-hidden="true" />Save {g.length === 1 ? "it" : `these ${g.length}`}</button>
-      <p className="small muted">In the box that opens, tap “{saveAs}”.</p>
+      <p className="small muted">Then tap “{saveAs}”</p>
     </>;
   } else if (each !== null) {
-    body = <><p className="muted num" role="status">Saving {each} of {target.length}…</p><div className="meter"><i style={{ width: `${(each / target.length) * 100}%` }} /></div><p className="small muted">If the browser asks, allow it to save many files.</p></>;
+    body = <><p className="muted num" role="status">Saving {each} of {target.length}</p><div className="meter"><i style={{ width: `${(each / target.length) * 100}%` }} /></div><p className="small muted">Tap “Allow” if asked</p></>;
   } else if (zip) {
     body = <>
-      <p className="small muted">This is big, so it comes in {parts.length} parts. Tap each one.</p>
+      <p className="small muted">{parts.length} parts. Tap each one.</p>
       {parts.map((p, i) => (
         <button key={p.name} className={`btn wide ${done.has(i) ? "s" : ""}`} disabled={done.has(i)} onClick={() => zipPart(i)}>
           {done.has(i) ? <Check size={22} aria-hidden="true" /> : <Download size={22} aria-hidden="true" />}<span className="num">Part {i + 1}, {formatBytes(p.bytes)}</span>
@@ -433,9 +440,9 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
       <div className="save-ways">{first}</div>
       {!given && (
         <div className="list">
-          {days.length > 1 && <button className="item" onClick={() => setByDay(true)}><i><Calendar size={22} aria-hidden="true" /></i><span className="grow">{list ? "Another day" : "Only one day"}</span><ChevronRight size={22} aria-hidden="true" /></button>}
+          {days.length > 1 && <button className="item" onClick={() => setByDay(true)}><i><Calendar size={22} aria-hidden="true" /></i><span className="grow">{list ? "Another day" : "One day"}</span><ChevronRight size={22} aria-hidden="true" /></button>}
           {list && <button className="item" onClick={() => setList(null)}><i><RotateCcw size={22} aria-hidden="true" /></i><span className="grow">Everything</span><ChevronRight size={22} aria-hidden="true" /></button>}
-          <button className="item" onClick={onPick}><i><CircleCheck size={22} aria-hidden="true" /></i><span className="grow">Pick some</span><ChevronRight size={22} aria-hidden="true" /></button>
+          <button className="item" onClick={onPick}><i><CircleCheck size={22} aria-hidden="true" /></i><span className="grow">Select</span><ChevronRight size={22} aria-hidden="true" /></button>
         </div>
       )}
     </>;

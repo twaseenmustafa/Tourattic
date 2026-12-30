@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { exifToNaive, validNaiveTime, driveFileBelongs, splitParts, zipPaths, dayKey, cleanFileName, dateRange, tripLength, albumDays, videoDate, localNaive, sameFile, plainName, betterCopy, driveLink } from "../src/app/utils/tripLogic.js";
+import { exifToNaive, validNaiveTime, driveFileBelongs, splitParts, zipPaths, dayKey, cleanFileName, dateRange, tripLength, albumDays, videoDate, localNaive, sameFile, plainName, betterCopy, driveLink, whenTaken, timeKnown } from "../src/app/utils/tripLogic.js";
 import { dateOf, findTiff } from "../src/app/utils/photoMeta.js";
 
 const exifDate = (b) => dateOf(findTiff(b));
@@ -87,10 +87,10 @@ test("album groups follow the trip dates", () => {
   const groups = (...a) => albumDays(...a).map((d) => [d.title, d.list.map((m) => m.id).join()]);
   // A three-day trip: days inside the dates, the rest last.
   assert.deepEqual(groups(media, "2026-12-12", "2026-12-14"), [["Day 2", "2,3"], ["Other dates", "1,4"]]);
-  // A one-day trip: one album without day titles, and "The day" only when other dates exist too.
+  // A one-day trip: one album without day titles, and "13 December" only when other dates exist too.
   assert.deepEqual(groups(media.slice(1, 3), "2026-12-13", "2026-12-13"), [[null, "2,3"]]);
   assert.deepEqual(groups(media.slice(1, 3), "2026-12-13", null), [[null, "2,3"]]);
-  assert.deepEqual(groups(media, "2026-12-13", null), [["The day", "2,3"], ["Other dates", "1,4"]]);
+  assert.deepEqual(groups(media, "2026-12-13", null), [["13 December", "2,3"], ["Other dates", "1,4"]]);
   assert.deepEqual(groups([media[0]], "2026-12-13", null), [["Other dates", "1"]]);
   // No trip dates: by date, counted from the first photo.
   assert.deepEqual(groups(media, null, null), [["Day 1", "1"], ["Day 3", "2,3"], ["1 Jan", "4"]]);
@@ -138,4 +138,23 @@ test("only links to Google Drive are understood, and only their ID is used", () 
   for (const l of [`https://drive.google.com/drive/folders/${id}?usp=sharing`, `https://drive.google.com/drive/u/1/folders/${id}`, `https://drive.google.com/file/d/${id}/view`, `drive.google.com/drive/folders/${id}`, `  https://drive.google.com/open?id=${id} `, `https://docs.google.com/uc?export=download&id=${id}`]) assert.equal(driveLink(l)?.id, id, l);
   assert.deepEqual(driveLink(`https://drive.google.com/drive/folders/${id}?resourcekey=0-abc_D`), { id, key: "0-abc_D" });
   for (const l of ["", null, "hello", id, `https://drive.google.com.evil.test/drive/folders/${id}`, `https://evil.test/drive/folders/${id}`, `javascript:alert(1)//drive.google.com/folders/${id}`, "https://drive.google.com/drive/my-drive", "https://drive.google.com/drive/folders/a'b", `https://drive.google.com/open?id=../../${id}`]) assert.equal(driveLink(l), null, l);
+});
+
+test("the time a photo was taken: the camera, then the name, then only the day", () => {
+  const at = (name, ownTime, fileTime = "2026-12-08T07:14:40", video = /mp4|mov/i.test(name)) => whenTaken({ name, video, ownTime, fileTime }, "2026-12-05", "2026-12-05");
+  assert.equal(at("IMG_6708.jpg", "2026-12-05T15:20:11"), "2026-12-05T15:20:11Z");
+  assert.equal(at("IMG_0407.jpg", "2026-11-26T13:43:49"), "2026-11-26T13:43:49Z"); // the camera is never corrected
+  assert.equal(at("IMG_20261205_203037.jpg", null), "2026-12-05T20:30:37Z");
+  assert.equal(at("IMG_20261207_160104607.jpg", null), "2026-12-07T16:01:04Z");
+  assert.equal(at("VID_20261205_160049.mp4", "2026-12-05T10:01:04"), "2026-12-05T16:00:49Z"); // sent from another country
+  assert.equal(at("IMG_0724.MOV", "2026-12-05T16:32:00"), "2026-12-05T16:32:00Z");
+  // Only a day: at its end, without a clock time, in the order they were sent, and never outside a trip because of the day they were saved.
+  const guesses = [at("IMG-20261205-WA0033.jpg"), at("IMG-20261205-WA0254.jpg"), at("VID-20261205-WA0675.mp4", "2026-12-30T08:21:02"), at("WhatsApp Image 2026-12-06 at 9.57.50 PM.jpeg"), at("image_2026-12-07_214333627.jpg"), at("PXL_20261205_100000123.jpg"), at("F2A70785-D4F3-4301-AD81-5A10D0FDDAA3.jpg")];
+  for (const g of guesses) assert.ok(g.startsWith("2026-12-05T23:59:") && !timeKnown(g), g);
+  assert.deepEqual(guesses.slice(0, 3), guesses.slice(0, 3).toSorted());
+  for (let n = 0; n < 10_000; n += 7) assert.ok(!timeKnown(at(`IMG-20261205-WA${n}.jpg`)));
+  assert.ok(timeKnown("2026-12-05T15:20:11+00:00") && !timeKnown("2026-12-05T23:59:00.034+00:00"));
+  assert.ok(at("a.jpg", null, "2026-12-04T23:50:00").startsWith("2026-12-05"));
+  assert.ok(at("a.jpg", null, "2025-01-01T10:00:00").startsWith("2025-01-01")); // an old picture stays old
+  assert.ok(whenTaken({ name: "a.jpg", fileTime: "2026-12-04T23:50:00" }).startsWith("2026-12-04")); // a trip without dates
 });

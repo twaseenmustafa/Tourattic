@@ -33,7 +33,7 @@ export const POST = route(async (req, { params }) => {
     const pin = String(body.pin ?? "");
     const right = /^\d{4,8}$/.test(pin) && (await verifyPin(pin, trip.pin_hash));
     await limits(!right); // checked again after, so many guesses sent at once cannot slip past
-    if (!right) throw new HttpError(403, "That PIN is not right.");
+    if (!right) throw new HttpError(403, "Wrong code. Try again.");
   }
 
   if (body.check === true) {
@@ -52,7 +52,7 @@ export const POST = route(async (req, { params }) => {
     // Stops a leaked link from filling the database with fake friends. Far above what a real trip does.
     await rateLimit(`joins:${trip.id}`, 300, 3600);
     const { data, error } = await db().from("members").insert({ trip_id: trip.id, display_name: name, owner_id: google ? v.accountId : null }).select("id, display_name").single();
-    if (error?.message === "trip_full") throw new HttpError(403, "This trip is full. Ask the trip owner to raise the member limit."); // database trigger
+    if (error?.message === "trip_full") throw new HttpError(403, "This trip is full."); // database trigger
     if (error) throw error;
     member = data;
     await logActivity("joined", { trip_id: trip.id, member_id: member.id });

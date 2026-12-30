@@ -13,7 +13,7 @@ export const POST = route(async (req, { params }) => {
   if (!trip.uploads_open || tripExpired(trip)) throw new HttpError(403, "Uploads are closed for this trip.");
   if (!canImport()) throw new HttpError(404, "Google Drive links are not set up here.");
   const link = driveLink((await readBody(req)).link);
-  if (!link) throw new HttpError(400, "This is not a Google Drive link.");
+  if (!link) throw new HttpError(400, "Not a Google Drive link.");
   await rateLimit(`drive:${memberId}`, 60, 3600);
   return json(await listPublic(link));
 });

@@ -10,7 +10,7 @@ export function TripCard({ trip, text, children }) {
   const src = (v) => (trip.cover ? `/api/t/${trip.code}/media/${trip.cover}?v=${v}` : coming || art);
   const noPhoto = (e) => { if (!e.target.src.endsWith(".svg")) e.target.src = "/art/ticket-hills.svg"; };
   return (
-    <article className="trip">
+    <article className="trip" data-code={trip.code}>
       <img src={src("mid")} alt="" loading="lazy" onError={noPhoto} />
       <img className="soft" aria-hidden="true" src={src("thumb")} alt="" loading="lazy" onError={noPhoto} />
       <Link className="open" href={`/t/${trip.code}`} prefetch aria-label={`Open ${trip.name}`} onPointerDown={() => ask(`/api/t/${trip.code}/media`).catch(() => {})} />

@@ -195,6 +195,11 @@ export function createUploadQueue({
           netErrors = 0;
           emit();
         } while (item.sent < size);
+        // Every byte is there, but Drive does not finish the file. Wait and ask again; the third time start over.
+        if (item.url && !item.result) {
+          if (++refused > 2) item.url = null;
+          throw Object.assign(new Error("Upload failed (308)"), { status: 503 });
+        }
       } catch (err) {
         const network = err.network || err.status === 0;
         if (!network && !retryableStatus(err.status)) {

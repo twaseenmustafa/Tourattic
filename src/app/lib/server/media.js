@@ -1,7 +1,7 @@
 import "server-only";
 import { db, must } from "./db";
 import { driveFetch } from "./google";
-import { HASH, MAX_UPLOAD_BYTES, betterCopy, driveFileBelongs, exifToNaive, validNaiveTime } from "@/app/utils/tripLogic";
+import { HASH, MAX_UPLOAD_BYTES, betterCopy, driveFileBelongs, exifToNaive, plainName, timeKnown, validNaiveTime, videoDate, whenTaken } from "@/app/utils/tripLogic";
 
 export const FILE_FIELDS = "id,name,mimeType,size,trashed,parents,appProperties,createdTime,imageMediaMetadata(time,width,height,rotation),videoMediaMetadata(width,height)";
 
@@ -15,14 +15,17 @@ export function mediaRow(file, trip, client = {}) {
   // and a wrong size only changes the shape of a tile.
   const side = (n) => (Number.isSafeInteger(n) && n > 0 && n < 65_536 ? n : null);
   const [w, h] = file.videoMediaMetadata && side(client.width) && side(client.height) ? [client.width, client.height] : [turned ? meta.height : meta.width, turned ? meta.width : meta.height];
-  const taken = validNaiveTime(client.exifTime) || exifToNaive(file.imageMediaMetadata?.time) || validNaiveTime(client.localTime);
   return {
     trip_id: trip.id,
     member_id: file.appProperties.tvMember,
     drive_file_id: file.id,
     name: file.name,
     mime_type: file.mimeType,
-    taken_at: taken ? `${taken}Z` : file.createdTime || new Date().toISOString(),
+    taken_at: whenTaken({
+      name: file.name, video: file.mimeType.startsWith("video/"),
+      ownTime: validNaiveTime(client.exifTime) || exifToNaive(file.imageMediaMetadata?.time),
+      fileTime: validNaiveTime(client.localTime) || file.createdTime?.slice(0, 19),
+    }, trip.starts_on, trip.ends_on),
     original_bytes: Number.isSafeInteger(original) && original >= stored && original <= MAX_UPLOAD_BYTES ? original : stored,
     stored_bytes: stored,
     width: w || side(client.width),
@@ -35,6 +38,13 @@ export const COLUMNS = "id, member_id, name, mime_type, taken_at, stored_bytes, 
 
 const fileUrl = (id) => `https://www.googleapis.com/drive/v3/files/${id}`;
 const gone = (err) => { if (err.status !== 404) throw err; };
+// A video that came from another Drive was never on the phone, so its date is read here: a few bytes of its header.
+// zone: how many minutes the clock of the person who adds it is behind UTC.
+export async function videoTime(file, trip, zone) {
+  const read = async (from, n) => (await driveFetch(trip.owner_id, `${fileUrl(file.id)}?alt=media`, { headers: { Range: `bytes=${from}-${Math.min(from + n, Number(file.size)) - 1}` } })).arrayBuffer();
+  return videoDate(read, Number(file.size), (ms) => validNaiveTime(new Date(ms - zone * 60_000).toISOString().slice(0, 19))).catch(() => null);
+}
+
 // Into the bin of the trip owner's Drive, where it stays for 30 days.
 export const toBin = (trip, id) => driveFetch(trip.owner_id, fileUrl(id), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trashed: true }) }).catch(gone);
 const isThere = async (trip, m) => { const r = await driveFetch(trip.owner_id, `${fileUrl(m.drive_file_id)}?fields=trashed`).catch(gone); return Boolean(r) && !(await r.json()).trashed; };
@@ -80,7 +90,8 @@ export async function addMedia(row, trip, { keep = false, sure = false, mayRepla
   if (keep) return { m, added: true };
 
   for (const old of await must(db().from("media").select(all).eq("trip_id", trip.id).eq("taken_at", m.taken_at).neq("id", m.id).limit(50))) {
-    const copy = !old.hash && Number(old.original_bytes) === Number(m.original_bytes) && old.mime_type.split("/")[0] === m.mime_type.split("/")[0];
+    // Without the camera's time the same second says nothing, so the names must agree too.
+    const copy = !old.hash && (timeKnown(m.taken_at) || plainName(old.name) === plainName(m.name)) && Number(old.original_bytes) === Number(m.original_bytes) && old.mime_type.split("/")[0] === m.mime_type.split("/")[0];
     const best = copy ? old : sure && mayReplace(old) ? betterCopy(m, old) : null;
     if (!best || !(await isThere(trip, old))) continue;
     if (best === old) {

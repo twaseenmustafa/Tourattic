@@ -39,7 +39,7 @@ export function Ticket({ trip }) {
       <Tear />
       <div className="code">
         {trip.inviteUrl ? <Qr url={trip.inviteUrl} /> : <div className="qr empty"><QrCode aria-hidden="true" /></div>}
-        <div><p className="strong">{trip.inviteUrl ? "Scan to join" : "Your link"}</p><p className="small muted">{trip.inviteUrl ? "Point a phone camera here." : "It comes here next."}</p>{trip.inviteUrl && <p className="serial num">Tourattic · No. {trip.inviteUrl.split("/").pop().slice(0, 6).toUpperCase()}</p>}</div>
+        <div><p className="strong">{trip.inviteUrl ? "Scan to join" : "Your link"}</p><p className="small muted">{trip.inviteUrl ? "With your camera" : "Coming next"}</p>{trip.inviteUrl && <p className="serial num">Tourattic · No. {trip.inviteUrl.split("/").pop().slice(0, 6).toUpperCase()}</p>}</div>
       </div>
     </div>
   );
@@ -111,7 +111,7 @@ export function ShareTrip({ trip, onClose, children }) {
   }
   async function other() {
     if (!navigator.share) return copy();
-    await navigator.share({ title: trip.name, text: `Add your photos and videos from "${trip.name}" here:`, url: trip.inviteUrl }).catch((err) => err.name !== "AbortError" && say("Could not open the other apps. Use Copy link."));
+    await navigator.share({ title: trip.name, text: `Add your photos and videos from "${trip.name}" here:`, url: trip.inviteUrl }).catch((err) => err.name !== "AbortError" && say("Did not work. Use Copy link."));
   }
   return (
     <Layer kind="page-layer wide look" label="Share trip" onClose={onClose} style={lookStyle(trip)}>
@@ -119,12 +119,12 @@ export function ShareTrip({ trip, onClose, children }) {
         <div className="share">
           <div className="top"><button className="btn n low" onClick={onClose}><Check size={22} aria-hidden="true" />Done</button><h2 className="slab">Share trip</h2></div>
           <div className="place"><Ticket trip={trip} /></div>
-          <div className="words"><h2>Send this to your friends</h2><p>They open it, join, and add photos and videos.</p></div>
+          <div className="words"><h2>Invite friends</h2><p>They open it and add their own.</p></div>
           <div className="low-part">
             <button className="btn w wide" data-focus={ready || undefined} disabled={!ready} onClick={copy}>{copied ? <Check size={22} aria-hidden="true" /> : <Copy size={22} aria-hidden="true" />}<span aria-live="polite">{copied ? "Link copied" : "Copy link"}</span></button>
             <div className="two">
               <a className="btn n" aria-disabled={!ready} href={ready ? `https://wa.me/?text=${encodeURIComponent(text)}` : undefined} target="_blank" rel="noopener noreferrer"><MessageCircle size={22} aria-hidden="true" />WhatsApp</a>
-              <button className="btn n" disabled={!ready} onClick={other}><Share2 size={22} aria-hidden="true" />Other apps</button>
+              <button className="btn n" disabled={!ready} onClick={other}><Share2 size={22} aria-hidden="true" />More</button>
             </div>
             <button className="btn n wide only-wide" onClick={onClose}><Check size={22} aria-hidden="true" />Done</button>
           </div>

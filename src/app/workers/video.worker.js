@@ -57,8 +57,8 @@ async function convert(file, limit, onProgress, found) {
     if (about > limit) disk = await onDisk(about);
 
     const output = new Output({ format: new Mp4OutputFormat({ fastStart: disk ? false : "in-memory" }), target: disk?.target || new BufferTarget() });
-    const { creationTime } = await input.getMetadataTags(); // the day it was filmed: a gallery sorts by it
-    const conversion = await Conversion.init({ input, output, tags: (t) => ({ ...t, ...(creationTime && { creationTime }) }), video: copy ? {} : { ...size, fit: "contain", codec: "avc", quality: new Quality({ bitrate }) } });
+    const { creationTime } = await input.getMetadataTags(); // the day it was filmed: a gallery sorts by it. Without one, the file's own date is closer than today
+    const conversion = await Conversion.init({ input, output, tags: (t) => ({ ...t, creationTime: creationTime || new Date(file.lastModified) }), video: copy ? {} : { ...size, fit: "contain", codec: "avc", quality: new Quality({ bitrate }) } });
     // Never lose the sound. (Newer iPhones add a second, spatial sound track that only they know: that one may go.)
     const sound = await input.getPrimaryAudioTrack();
     if (!conversion.isValid || conversion.discardedTracks.some((d) => d.track === video || d.track === sound)) return { width, height, reason: "tracks" };

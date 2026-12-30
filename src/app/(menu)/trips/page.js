@@ -64,10 +64,10 @@ export default function Trips() {
     <>
       <Early url="/api/trips" />
       <header className="page-title"><h1>Trips</h1>{trips?.length > 0 && Make}</header>
-      {me?.reconnect && <div className="space-card" role="status"><p><span className="strong">Google Drive is not connected.</span> Sign in again, so friends can add photos and videos.</p><a className="btn low" href="/api/auth/google/start" style={{ alignSelf: "flex-start" }}>Sign in again</a></div>}
-      {error && !trips ? <Empty who="mountain" title="Your trips did not open" text={error}><button className="btn" onClick={load}>Try again</button></Empty>
+      {me?.reconnect && <div className="space-card" role="status"><p><span className="strong">Google Drive is not connected</span></p><a className="btn low" href="/api/auth/google/start" style={{ alignSelf: "flex-start" }}>Sign in again</a></div>}
+      {error && !trips ? <Empty who="mountain" title="Could not open" text={error}><button className="btn" onClick={load}>Try again</button></Empty>
         : !trips ? <TripBones />
-        : trips.length === 0 ? <Empty who="everyone" title="Where did you go?" text="Make a trip, then send the link."><button className="btn" onClick={make}><Plus size={22} aria-hidden="true" />Make a trip</button></Empty>
+        : trips.length === 0 ? <Empty who="everyone" title="Where did you go?"><button className="btn" onClick={make}><Plus size={22} aria-hidden="true" />Make a trip</button></Empty>
         : (
           <div className="trips">
             {trips.map((t, i) => (

@@ -19,12 +19,12 @@ export default function Zipping() {
   const { status } = job, part = Math.min(1, job.got / job.bytes), left = zips.filter((j) => j.status === "waiting").length;
   const words = {
     zipping: `Zipping ${Math.floor(part * 100)}%`,
-    ready: "Your ZIP is ready",
+    ready: "ZIP ready",
     saved: "ZIP saved",
-    started: "Saving. Look in your Downloads",
-    error: "The ZIP stopped",
+    started: "In your Downloads",
+    error: "ZIP stopped",
   }[status];
-  const small = status === "zipping" ? (left ? `${left} more after this` : null) : status === "error" ? job.error : job.lost ? `${job.lost} ${job.lost === 1 ? "was" : "were"} deleted from the album meanwhile` : status === "saved" ? "In your Downloads" : null;
+  const small = status === "zipping" ? (left ? `${left} more` : null) : status === "error" ? job.error : job.lost ? `${job.lost} deleted meanwhile` : status === "saved" ? "In your Downloads" : null;
   return (
     <div className="going zip" role={status === "error" ? "alert" : undefined}>
       <span className="ring" {...(status === "zipping" && { role: "progressbar", "aria-label": "Zipping", "aria-valuenow": Math.floor(part * 100) })}>

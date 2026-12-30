@@ -17,7 +17,7 @@ export const POST = route(async (req, { params }) => {
   if (!trip.uploads_open || tripExpired(trip)) throw new HttpError(403, "Uploads are closed for this trip.");
 
   const origin = allowedOrigin(req.headers.get("origin"));
-  if (!origin) throw new HttpError(403, "This address is not allowed to upload. Add it to ALLOWED_ORIGINS in .env.local.");
+  if (!origin) throw new HttpError(403, "Uploads do not work from this address.");
 
   const b = await readBody(req);
   const size = Number(b.size);

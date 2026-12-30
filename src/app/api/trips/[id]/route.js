@@ -29,7 +29,7 @@ export const PATCH = route(async (req, { params }) => {
   }
   if ("expiresAt" in b) {
     const d = b.expiresAt == null ? null : new Date(typeof b.expiresAt === "string" ? b.expiresAt : NaN);
-    if (d && !(d.getUTCFullYear() >= 2000 && d.getUTCFullYear() <= 2100)) throw new HttpError(400, "Expiry must be a date.");
+    if (d && !(d.getUTCFullYear() >= 2000 && d.getUTCFullYear() <= 2100)) throw new HttpError(400, "Pick a date.");
     patch.expires_at = d && d.toISOString();
   }
   if ("maxMembers" in b) {

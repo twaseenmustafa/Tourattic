@@ -7,7 +7,7 @@ import { exifToNaive } from "@/app/utils/tripLogic";
 // only what is public, and the trip maker's own sign-in is never used for it.
 const API = "https://www.googleapis.com/drive/v3/files";
 const FIELDS = "id,name,mimeType,size,md5Checksum,modifiedTime,resourceKey,shortcutDetails,imageMediaMetadata(time,width,height,rotation),videoMediaMetadata(width,height),capabilities(canDownload)";
-const MOST_FILES = 5000, MOST_FOLDERS = 500;
+const MOST_FILES = 5000, MOST_FOLDERS = 500, MOST_TIME = 35_000; // the page waits for the answer
 
 export const DRIVE_ID = /^[A-Za-z0-9_-]{10,128}$/;
 
@@ -37,6 +37,7 @@ function shape(f) {
 export async function listPublic({ id, key }) {
   const top = await ask(`/${id}`, { fields: FIELDS }, key && `${id}/${key}`);
   const files = new Map(), folders = [], seen = new Set();
+  const end = Date.now() + MOST_TIME;
   let more = false;
   const take = (f) => {
     if (f.shortcutDetails) f = { ...f, id: f.shortcutDetails.targetId, mimeType: f.shortcutDetails.targetMimeType, resourceKey: f.shortcutDetails.targetResourceKey, link: true };
@@ -55,6 +56,7 @@ export async function listPublic({ id, key }) {
   const walk = async () => {
     for (let f; (f = folders.pop()); ) {
       for (let next = ""; next != null && !more; ) {
+        if (Date.now() > end) more = true;
         const page = await ask("", { q: `'${f.id}' in parents and trashed=false`, fields: `nextPageToken,files(${FIELDS})`, pageSize: "1000", includeItemsFromAllDrives: "true", ...(next && { pageToken: next }) }, f.resourceKey && `${f.id}/${f.resourceKey}`);
         page.files.forEach(take);
         next = page.nextPageToken;

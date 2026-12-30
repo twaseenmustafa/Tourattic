@@ -69,3 +69,32 @@ test("a changed link ends the pass, an old Google key is changed once", async ()
   world({ old: 9 });
   assert.equal((await get(`p=${pass()}`)).status, 502);
 });
+
+test("a copy goes only where the website signed it to go, whole or not at all", async () => {
+  const to = "https://www.googleapis.com/upload/place1", sent = [];
+  let refuse = null;
+  globalThis.fetch = async (url, { headers, body }) => {
+    if (url === `${env.SITE}/api/relay`) return Response.json({ key: "public1" });
+    if (url === to) { sent.push([headers["Content-Range"], body && new Uint8Array(await new Response(body).arrayBuffer())]); return Response.json({ id: "new1" }); }
+    assert.equal(url, "https://www.googleapis.com/drive/v3/files/pub1?alt=media&supportsAllDrives=true&key=public1");
+    if (refuse) return Response.json({ error: { errors: [{ reason: refuse }] } }, { status: 403 });
+    const [, a, b] = /bytes=(\d+)-(\d+)/.exec(headers.Range), part = file.slice(Number(a), Number(b) + 1);
+    return new Response(part, { status: 206, headers: { "content-length": String(part.length) } });
+  };
+  const job = pass({ code: undefined, copy: "pub1", to, size: 5000 });
+  const copy = (q) => relay.fetch(new Request(`https://relay.test/copy?${q}`, { method: "POST" }), env);
+  const r = await copy(`j=${job}&r=0-4999`);
+  const text = await r.text();
+  assert.deepEqual(JSON.parse(text), { status: 200, range: null, body: { id: "new1" } });
+  assert.ok(!text.includes("public1"));
+  assert.deepEqual(sent, [["bytes 0-4999/5000", file]]);
+  assert.equal((await copy(`j=${job}&r=0-5000`)).status, 400);
+  assert.equal((await copy(`j=${pass()}&r=0-9`)).status, 401, "a friend's pass is not a job");
+  assert.equal((await get(`p=${job}`)).status, 401, "and a job is not a pass");
+  assert.equal((await copy(`j=${pass({ copy: "pub1", to, size: 5000 }, randomBytes(32).toString("base64"))}&r=0-9`)).status, 401);
+  refuse = "downloadQuotaExceeded";
+  assert.deepEqual(await (await copy(`j=${job}&r=0-9`)).json(), { status: 403, source: refuse });
+  refuse = "userRateLimitExceeded";
+  assert.equal((await (await copy(`j=${job}&r=0-9`)).json()).status, 503);
+  assert.equal(sent.length, 1, "nothing was sent for a file that did not come");
+});

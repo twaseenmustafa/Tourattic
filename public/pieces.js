@@ -49,6 +49,8 @@
       let timer;
       const alive = () => { clearTimeout(timer); timer = setTimeout(abort, near ? RELAY_WAIT : 30_000); }; // nothing came for so long: ask again
       signal.addEventListener("abort", abort);
+      // No internet: wait, but never only for the event, as a worker may not hear it.
+      if (navigator.onLine === false) await new Promise((go) => { self.addEventListener("online", go, { once: true }); signal.addEventListener("abort", go, { once: true }); setTimeout(go, 3000); });
       if (!drive && !near) await enter(rank);
       try {
         signal.throwIfAborted();
@@ -78,7 +80,8 @@
         }
         if (at < to) throw new Error("The file stopped in the middle");
       } catch (err) {
-        if (signal.aborted || ++tries > 7) throw err;
+        if (navigator.onLine !== false || tries > 7) tries++; // being offline is not the file's fault
+        if (signal.aborted || tries > 7) throw err;
         if (near && !strange && (tries > 1 || stop.signal.aborted)) g.down = Date.now() + 5 * 60_000; // everything goes through our server for a while
         pause = Math.min(300 * 2 ** tries, 8000);
       } finally {
@@ -104,7 +107,8 @@
   }
 
   // Loads a list of pieces side by side and gives them in order. room: how many bytes may wait in memory.
-  async function* load(list, { signal, rank = () => 4, room = /Mobi|Android/.test(navigator.userAgent) ? 32e6 : 96e6 } = {}) {
+  // soft: a piece that cannot come is given as its error, and the others still come. told: see piece().
+  async function* load(list, { signal, soft, told, rank = () => 4, room = /Mobi|Android/.test(navigator.userAgent) ? 32e6 : 96e6 } = {}) {
     const stop = new AbortController();
     const abort = () => stop.abort();
     signal?.addEventListener("abort", abort);
@@ -116,13 +120,13 @@
           const p = list[next++];
           open++;
           held += p.to - p.from;
-          p.data = piece(p.f, p.from, p.to, stop.signal, rank).finally(() => { open--; fill(); });
+          p.data = piece(p.f, p.from, p.to, stop.signal, rank, [], told).finally(() => { open--; fill(); });
           p.data.catch(() => {}); // told below, when its turn comes
         }
       };
       for (const p of list) {
         fill();
-        const data = await p.data;
+        const data = await (soft ? p.data.catch((err) => err) : p.data);
         p.data = null;
         yield data;
         held -= p.to - p.from;
@@ -134,12 +138,23 @@
   }
 
   // Whole files one after another, for the ZIP. A file that cannot come stops the ZIP: better none than a broken one.
-  async function* forZip(files) {
+  // lost: a list for files that are not in the album any more. They are left out, and only then the ZIP goes on without them.
+  async function* forZip(files, lost, told) {
     const cuts = files.map((f) => cut(f));
-    const all = load(cuts.flat());
-    async function* take(n) { while (n--) yield* (await all.next()).value; }
+    const all = load(cuts.flat(), { soft: true, told });
+    const get = async () => { const { value } = await all.next(); if (value instanceof Error) throw value; return value; };
+    async function* take(first, n) { yield* first; while (--n) yield* await get(); }
     try {
-      for (const [i, f] of files.entries()) yield { name: f.path, input: take(cuts[i].length), size: f.size, lastModified: new Date(f.lastModified) };
+      for (const [i, f] of files.entries()) {
+        const first = (await all.next()).value;
+        if (first instanceof Error) {
+          if (!lost || first.message !== "HTTP 404") throw first;
+          lost.push(f);
+          for (let n = cuts[i].length; --n; ) await all.next();
+          continue;
+        }
+        yield { name: f.path, input: take(first, cuts[i].length), size: f.size, lastModified: new Date(f.lastModified) };
+      }
     } finally {
       all.return();
     }

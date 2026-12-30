@@ -132,6 +132,8 @@ export async function mediaByCode(code, id) {
   return m;
 }
 
+// Adding from a public Drive link needs its own key and the relay, see publicDrive.js.
+export const canImport = () => Boolean(process.env.DRIVE_KEY && process.env.RELAY_URL && process.env.RELAY_KEY);
 export const tripExpired = (trip) => trip.expires_at && Date.parse(trip.expires_at) < Date.now();
 
 const guestCookie = (tripId) => `tv_g_${tripId.replace(/-/g, "")}`;
@@ -181,6 +183,7 @@ export async function tripCard(code, host) {
     videos,
     inviteUrl: `${shareOrigin()}/t/${trip.invite_code}`,
     signedIn: Boolean(accountId),
+    driveLinks: canImport(),
     // Google only sends people back to APP_ORIGIN, so on another address (phone tests over Wi-Fi) the button cannot work.
     google: new URL(appOrigin()).host === host,
     member: member && { id: member.id, name: member.display_name },

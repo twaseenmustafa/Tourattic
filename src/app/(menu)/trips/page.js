@@ -51,7 +51,7 @@ export default function Trips() {
     const photo = look === "photo";
     try {
       const { trip } = await api("/api/trips", { method: "POST", body: { name, startsOn, endsOn, look: photo ? "hills" : look } });
-      if (photo) sendFiles([file], { code: trip.code, name, maker: "You", isOwner: true }, true);
+      if (photo) sendFiles([file], { code: trip.code, name, maker: "You", isOwner: true }, { cover: true });
       setMade({ draft, trip: { ...trip, look, photo: draft.photo } });
     } catch (err) {
       if (location.pathname === "/trips") open({ kind: "make", draft, error: err.message });

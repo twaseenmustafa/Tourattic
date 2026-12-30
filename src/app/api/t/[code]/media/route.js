@@ -2,26 +2,28 @@ import { after } from "next/server";
 import { db, logActivity, must } from "@/app/lib/server/db";
 import { driveFetch } from "@/app/lib/server/google";
 import { HttpError, json, readBody, route, tripByCode, viewer } from "@/app/lib/server/trips";
-import { FILE_FIELDS, mediaRow } from "@/app/lib/server/media";
-import { driveFileBelongs } from "@/app/utils/tripLogic";
+import { COLUMNS, FILE_FIELDS, addMedia, idsInDrive, mediaRow } from "@/app/lib/server/media";
+import { HASH, driveFileBelongs, validNaiveTime } from "@/app/utils/tripLogic";
 
 export const dynamic = "force-dynamic";
 
-const COLUMNS = "id, member_id, name, mime_type, taken_at, stored_bytes, original_bytes, width, height";
-const shape = (m) => ({ id: m.id, memberId: m.member_id, name: m.name, mime: m.mime_type, takenAt: m.taken_at, bytes: Number(m.stored_bytes), originalBytes: Number(m.original_bytes), width: m.width, height: m.height });
+const shape = (m) => ({ id: m.id, memberId: m.member_id, name: m.name, mime: m.mime_type, takenAt: m.taken_at, bytes: Number(m.stored_bytes), originalBytes: Number(m.original_bytes), width: m.width, height: m.height, hash: m.hash });
 
 // Gallery list for members and the owner. Drive IDs stay on the server; tiles use /media/<id>.
-export const GET = route(async (_req, { params }) => {
+// ?there=1: only those whose file is really in Drive. Somebody may have deleted one there, and then it may be added again.
+export const GET = route(async (req, { params }) => {
   const trip = await tripByCode(params.code);
   await viewer(trip);
   const membersQuery = must(db().from("members").select("id, display_name").eq("trip_id", trip.id).order("created_at"));
   membersQuery.catch(() => {}); // awaited below; a media error must not leave this one unhandled
+  const there = new URL(req.url).searchParams.get("there") === "1" && idsInDrive(trip);
+  if (there) there.catch(() => {});
   // The database API caps each response (1000 rows by default), so page through.
   const media = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await db()
       .from("media")
-      .select(COLUMNS)
+      .select(`${COLUMNS}, drive_file_id`)
       .eq("trip_id", trip.id)
       .order("taken_at", { ascending: true })
       .order("id")
@@ -31,9 +33,10 @@ export const GET = route(async (_req, { params }) => {
     if (data.length < 1000) break;
   }
   const members = await membersQuery;
+  const ids = there && (await there);
   return json({
     members: members.map((m) => ({ id: m.id, name: m.display_name })),
-    media: media.map(shape),
+    media: (ids ? media.filter((m) => ids.has(m.drive_file_id)) : media).map(shape),
   });
 });
 
@@ -55,14 +58,18 @@ export const POST = route(async (req, { params }) => {
       if (err.status === 404) throw new HttpError(404, "File not found in the trip folder.");
       throw err;
     });
+  // The page asks again when our answer got lost. A second copy lies in the bin by then, and the album has the first one.
+  const hash = file.appProperties?.tvHash;
+  if (file.trashed && HASH.test(hash) && driveFileBelongs({ ...file, trashed: false }, trip, memberId)) {
+    const first = await must(db().from("media").select(COLUMNS).eq("trip_id", trip.id).eq("hash", hash).maybeSingle());
+    if (first) return json({ media: shape(first), same: true });
+  }
   if (!driveFileBelongs(file, trip, memberId)) throw new HttpError(403, "This file does not belong to this trip.");
 
   const row = mediaRow(file, trip, b);
-  // finalize is retried; a repeat is a no-op
-  const added = await must(db().from("media").upsert(row, { onConflict: "drive_file_id", ignoreDuplicates: true }).select(COLUMNS));
-  const m = added?.[0] || (await must(db().from("media").select(COLUMNS).eq("drive_file_id", file.id).single()));
-  if (added?.length) after(() => logActivity("uploaded", { trip_id: trip.id, member_id: memberId, detail: { media_id: m.id, bytes: row.stored_bytes } }));
+  const { m, same, added } = await addMedia(row, trip, { keep: b.keep === true, sure: Boolean(validNaiveTime(b.exifTime)), mayReplace: (old) => isOwner || old.member_id === memberId });
+  if (added) after(() => logActivity("uploaded", { trip_id: trip.id, member_id: memberId, detail: { media_id: m.id, bytes: row.stored_bytes } }));
   // "My own photo" on the ticket: the maker chose it, so everyone with the link may see this one.
   if (b.cover === true && isOwner && row.mime_type.startsWith("image/")) await must(db().from("trips").update({ look: "photo", cover_media_id: m.id }).eq("id", trip.id));
-  return json({ media: shape(m) });
+  return json({ media: shape(m), same });
 });

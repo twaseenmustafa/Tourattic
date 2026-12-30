@@ -189,6 +189,17 @@ Uploads cost your server almost nothing, because photos go straight to Google. T
 
 </details>
 
+<details>
+<summary><b>Adding from a public Google Drive link (you can leave this out)</b></summary>
+
+People paste a link to a public folder or file, and its photos and videos go straight from there into the trip's folder, not through their phone. It needs the relay above and one more key. Without the key the button does not show.
+
+1. In Google Cloud, in the same project: APIs & Services, Credentials, Create credentials, API key.
+2. Restrict the key to the Google Drive API only.
+3. Give your app the key as `DRIVE_KEY`. It stays on the server.
+
+</details>
+
 ## Security
 
 - A guest never gets a Google token, only an address for one upload. For the relay, a guest gets a signed pass for one trip that ends after 6 hours.

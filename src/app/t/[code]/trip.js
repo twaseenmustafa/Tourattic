@@ -3,7 +3,7 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowRight, Calendar, Check, ChevronLeft, ChevronRight, CircleCheck, Download, FolderArchive, Lock, Plus, RotateCcw, Settings, Share2, Smartphone, X } from "lucide-react";
+import { AlertCircle, ArrowRight, Calendar, Check, ChevronLeft, ChevronRight, CircleCheck, Download, FolderArchive, Link as LinkIcon, Lock, Plus, RotateCcw, Settings, Share2, Smartphone, X } from "lucide-react";
 import { Brand, Empty, GoogleG, Layer, Person, api, ask, countOf, fit, formatBytes, howMany, isVideo, lastAnswer, longDay, useAgain, useKept, useToast, weekday } from "../../ui";
 import { DayCards, DayPart, Friends, Story, Viewer, keepPlace, usePhotoLayer, usePhotoSize, useStill } from "../../album";
 import { Picture, ShareTrip } from "../../ticket";
@@ -11,9 +11,11 @@ import { Crew } from "../../crew/crew";
 import { Menu } from "../../menu";
 import { TripOptions } from "../../options";
 import { FileInput, showSending } from "../../uploads";
+import { FromDrive } from "../../fromdrive";
 import { forget, moveUploads, useArrived, useUploads, withLook } from "../../hooks/uploads";
-import { albumDays, dateRange } from "../../utils/tripLogic";
-import { planZip, saveBlob, startZip, worker } from "../../utils/zipDownload";
+import { albumDays, dateRange, driveLink } from "../../utils/tripLogic";
+import { startZip } from "../../hooks/zips";
+import { planZip, saveBlob, worker } from "../../utils/zipDownload";
 import { isApplePhone, isInApp, isMobile, savesByShare } from "../../utils/device";
 import { download, getFiles, shareFiles } from "../../utils/saveFile";
 
@@ -180,6 +182,15 @@ function Album({ code, trip, reload }) {
   useEffect(() => { loadOwn(); }, [loadOwn]);
   useAgain(loadOwn);
 
+  // A Drive link pasted anywhere on the page is understood too.
+  const links = trip.driveLinks && trip.uploadsOpen;
+  useEffect(() => {
+    if (!links || layer) return;
+    const paste = (e) => { const link = e.clipboardData?.getData("text"); if (driveLink(link)) open({ kind: "drive", link }); };
+    addEventListener("paste", paste);
+    return () => removeEventListener("paste", paste);
+  }, [links, layer, open]);
+
   // Made ready while people look around, so saving, stories and films start at once.
   useEffect(() => { pieces.grant(code); worker().catch(() => {}); }, [code]);
 
@@ -231,6 +242,7 @@ function Album({ code, trip, reload }) {
 
   const maker = first(trip.isOwner ? null : trip.ownerName);
   const Add = <button className="btn" onClick={() => (trip.uploadsOpen ? files.current.click() : open({ kind: "closed" }))}><Plus size={22} aria-hidden="true" />Add photos & videos</button>;
+  const FromLink = links && <button className="btn q low" onClick={() => open({ kind: "drive" })}><LinkIcon size={22} aria-hidden="true" />From a Drive link</button>;
   const picker = person && people.find((p) => p.id === person);
   const said = (when) => [when, countOf(all)].filter(Boolean).join(" · ");
   const save = (list) => open({ kind: "save", list });
@@ -266,13 +278,14 @@ function Album({ code, trip, reload }) {
         )}
 
         {all.length === 0 ? (
-          sending ? <Empty who="sun" title="On their way" text="Your photos and videos come here one by one." /> : <Empty who="cloud" title="The album is empty" text="Be the first to add photos and videos.">{Add}</Empty>
+          sending ? <Empty who="sun" title="On their way" text="Your photos and videos come here one by one." /> : <Empty who="cloud" title="The album is empty" text="Be the first to add photos and videos.">{Add}{FromLink}</Empty>
         ) : (
           <main className={`album ${picks ? "picking" : ""}`} {...pinch}>
             {!picks && <DayCards days={cards} onOpen={openStory} />}
+            {!picks && links && <div className="only-phone from-link">{FromLink}</div>}
             <div className="friends-row">
               {people.length > 1 && <Friends members={people} picked={person} onPick={showOnly} />}
-              <div className="tools">{picks ? <button className="btn" disabled={!picks.size} onClick={() => save(media.filter((m) => picks.has(m.id)))}><Download size={22} aria-hidden="true" />Save {picks.size || ""}</button> : <button className="btn q low" onClick={() => keepPlace(() => setPicks(new Set()))}><CircleCheck size={22} aria-hidden="true" />Pick some</button>}{Zoom}</div>
+              <div className="tools">{picks ? <button className="btn" disabled={!picks.size} onClick={() => save(media.filter((m) => picks.has(m.id)))}><Download size={22} aria-hidden="true" />Save {picks.size || ""}</button> : <>{FromLink}<button className="btn q low" onClick={() => keepPlace(() => setPicks(new Set()))}><CircleCheck size={22} aria-hidden="true" />Pick some</button></>}{Zoom}</div>
             </div>
             {parts.map((d) => <DayPart key={d.key} title={d.title} text={d.text} list={d.list} size={size} picks={picks} names={names} quiet={sending} onTap={tap} onHold={hold} />)}
           </main>
@@ -289,6 +302,7 @@ function Album({ code, trip, reload }) {
       )}
       {layer?.kind === "story" && <Story days={stories} start={layer.i} names={names} onClose={close} />}
       {layer?.kind === "save" && <Save code={code} trip={trip} all={media} list={layer.list} days={sentDays} names={names} say={say} onClose={close} onPick={() => { close(); setPicks(new Set()); }} onSaved={stop} />}
+      {layer?.kind === "drive" && <FromDrive trip={{ code, name: trip.name, maker, isOwner: trip.isOwner }} link={layer.link} onClose={close} />}
       {layer?.kind === "closed" && <Layer label="Adding is off" onClose={close}><div><Closed trip={trip} maker={maker} onClose={close} /></div></Layer>}
       {own && layer?.kind === "share" && <ShareTrip trip={own} onClose={close} />}
       {own && ["options", "pin", "ends", "cover", "friends", "newLink", "delete"].includes(layer?.kind) && (
@@ -337,17 +351,10 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
   const size = (l) => formatBytes(l.reduce((s, m) => s + m.bytes, 0));
   const finish = (text) => { say(text); onSaved(); onClose(); };
 
-  async function zipPart(i, from = parts) {
-    setBusy(i);
-    try {
-      await startZip(code, from[i]);
-      setDone((s) => new Set(s).add(i));
-      say("Saving started. Look in your Downloads.");
-      if (from.length === 1) { onSaved(); onClose(); }
-    } catch (err) {
-      say(err.message || "Saving did not start. Try again.");
-    }
-    setBusy(null);
+  function zipPart(i) {
+    startZip(code, parts[i]);
+    setDone((s) => new Set(s).add(i));
+    if (parts.length === 1) { onSaved(); onClose(); }
   }
   async function oneByOne() {
     const fits = (m) => !isApplePhone() && m.bytes <= (phone ? 40e6 : 150e6); // loaded first; a bigger one goes to the browser's downloads while it comes
@@ -414,7 +421,7 @@ function Save({ code, trip, all, list: given, days, names, say, onClose, onPick,
     body = <>
       <p className="small muted">This is big, so it comes in {parts.length} parts. Tap each one.</p>
       {parts.map((p, i) => (
-        <button key={p.name} className={`btn wide ${done.has(i) ? "s" : ""}`} disabled={busy !== null} onClick={() => zipPart(i)}>
+        <button key={p.name} className={`btn wide ${done.has(i) ? "s" : ""}`} disabled={done.has(i)} onClick={() => zipPart(i)}>
           {done.has(i) ? <Check size={22} aria-hidden="true" /> : <Download size={22} aria-hidden="true" />}<span className="num">Part {i + 1}, {formatBytes(p.bytes)}</span>
         </button>
       ))}

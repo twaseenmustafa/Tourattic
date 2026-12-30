@@ -1,5 +1,6 @@
 import { db, logActivity, must } from "@/app/lib/server/db";
 import { driveFetch } from "@/app/lib/server/google";
+import { toBin } from "@/app/lib/server/media";
 import { SAFE, sendThumb } from "@/app/lib/server/thumbs";
 import { HttpError, json, mediaByCode, rateLimit, route, viewer } from "@/app/lib/server/trips";
 
@@ -60,13 +61,7 @@ export const DELETE = route(async (_req, { params }) => {
   const { trip, ...m } = await mediaByCode(params.code, params.id);
   const who = await viewer(trip);
   if (!who.isOwner && who.memberId !== m.member_id) throw new HttpError(403, "Only the person who added it or the trip owner can delete it.");
-  await driveFetch(trip.owner_id, `https://www.googleapis.com/drive/v3/files/${m.drive_file_id}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ trashed: true }),
-  }).catch((err) => {
-    if (err.status !== 404) throw err;
-  });
+  await toBin(trip, m.drive_file_id);
   await must(db().from("media").delete().eq("id", params.id));
   await logActivity("photo_deleted", { trip_id: trip.id, member_id: who.memberId, detail: { name: m.name } });
   return json({ ok: true });

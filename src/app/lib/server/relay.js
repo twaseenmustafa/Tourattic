@@ -16,6 +16,8 @@ export function relayPass(trip) {
     return null;
   }
 }
+// Lets the relay copy one public file into one place that is open for it in the trip maker's Drive, and nothing else.
+export const copyAddress = (job) => `${new URL(process.env.RELAY_URL).origin}/copy?j=${signValue(job, 24 * 3600, "RELAY_KEY")}`;
 export const readRelayPass = (pass) => verifyValue(pass, "RELAY_KEY");
 
 // Photo → its file in Google Drive, for a whole trip.

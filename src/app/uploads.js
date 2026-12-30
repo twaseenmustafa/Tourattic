@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AlertCircle, ArrowRight, Check, ChevronLeft, ChevronRight, Clock, Image as ImageIcon, Play, Plus, RotateCcw } from "lucide-react";
-import { Empty, Layer, formatBytes, howMany, useLayer } from "./ui";
-import { clearSent, retryFailed, sendFiles, useUploads } from "./hooks/uploads";
+import { Empty, Layer, Ring, formatBytes, howMany, useLayer } from "./ui";
+import { clearSent, keepBoth, retryFailed, sendFiles, useUploads } from "./hooks/uploads";
 import { queueStats } from "./utils/uploadQueue";
 import { isApplePhone } from "./utils/device";
 
@@ -21,10 +21,6 @@ export function FileInput({ box, trip }) {
 
 export const showSending = () => dispatchEvent(new Event("show-sending"));
 
-const Ring = ({ part, r = 100, line = 10 }) => {
-  const around = 2 * Math.PI * r, box = (r + line) * 2;
-  return <svg viewBox={`0 0 ${box} ${box}`} aria-hidden="true">{[0, part].map((p, i) => <circle key={i} cx={box / 2} cy={box / 2} r={r} {...(i && { strokeDasharray: around, strokeDashoffset: around * (1 - p) })} />)}</svg>;
-};
 const toGo = (s) => howMany(s.photosLeft, s.videosLeft);
 
 export default function Uploads() {
@@ -39,7 +35,8 @@ export default function Uploads() {
     return () => removeEventListener("show-sending", show);
   }, [open, code]);
   // All sent: the pill says so for a moment, then it goes.
-  const finished = items.length > 0 && !busy && !stats.failed;
+  const asking = !busy && !stats.failed && stats.same > 0;
+  const finished = items.length > 0 && !busy && !stats.failed && !asking;
   useEffect(() => {
     if (!finished || layer) return;
     const t = setTimeout(clearSent, 5000);
@@ -47,8 +44,9 @@ export default function Uploads() {
   }, [finished, layer]);
   if (!items.length) return null;
 
+  if (asking && !layer) return <Twice items={items.filter((i) => i.same)} />;
   const offline = busy && stats.paused > 0;
-  const words = offline ? `No internet. ${toGo(stats)} to go` : busy ? `Sending ${stats.done} of ${stats.count}` : stats.failed ? `${stats.failed} not sent` : "All sent";
+  const words = offline ? `No internet. ${toGo(stats)} to go` : busy ? `Sending ${stats.done} of ${stats.count}` : stats.failed ? `${stats.failed} not sent` : stats.same === stats.count ? "Already in the album" : "All sent";
   return (
     <>
       <button className="going" onClick={() => open({ code })} aria-label={`${words}. Show more`}>
@@ -60,6 +58,23 @@ export default function Uploads() {
       </button>
       {layer && <Sending items={items.filter((i) => i.code === layer.code)} here={path === `/t/${layer.code}`} onClose={close} onLeave={leave} />}
     </>
+  );
+}
+
+// Everything else is sent. What the album has already waits for one answer, and without one it stays out.
+function Twice({ items }) {
+  const one = items.length === 1, videos = items.filter((i) => i.video).length;
+  const room = items.reduce((s, i) => s + (i.same.bytes || i.same.uploadSize || i.size), 0);
+  const twin = (i) => { const id = i.same.row?.id || i.same.id; return typeof id === "string" ? `/api/t/${i.code}/media/${id}?v=thumb` : null; };
+  return (
+    <section className="twice" role="status" aria-label="Already in the album">
+      <div className="twice-top">
+        <div className="twice-pics" aria-hidden="true">{items.slice(0, 3).map((i) => <span key={i.id} className="ph">{twin(i) && <img src={twin(i)} alt="" />}</span>)}</div>
+        <div><h2>{one ? `This ${videos ? "video" : "photo"} is already in the album` : `${howMany(items.length - videos, videos)} are already in the album`}</h2>
+          <p className="muted">Without {one ? "the copy" : "the copies"}, {formatBytes(room)} stay free for everyone and the album stays fast.</p></div>
+      </div>
+      <div className="twice-ways"><button className="btn low" onClick={() => clearSent()}>Leave {one ? "it" : "them"} out</button><button className="btn s low" onClick={keepBoth}>Keep both</button></div>
+    </section>
   );
 }
 
@@ -112,12 +127,13 @@ function Sending({ items, here, onClose, onLeave }) {
     body = <Empty who="cloud" title="Adding is off" text={trip.isOwner ? "Turn on “Friends can add” in Options." : `${maker} closed this album. You can still look and save.`} />;
     buttons = <>{see()}{drop}</>;
   } else if (bad.length) {
-    body = <Empty who="mountain" title={`${bad.length} not sent`} text={bad.length === 1 ? "It is still on your phone." : "They are still on your phone."}><ul className="small" style={{ maxWidth: 342 }}>{bad.slice(0, 4).map((i) => <li key={i.id}><span className="strong">{i.name}</span>: {i.error}</li>)}</ul></Empty>;
+    body = <Empty who="mountain" title={`${bad.length} not sent`} text={bad.some((i) => i.file.far) ? null : bad.length === 1 ? "It is still on your phone." : "They are still on your phone."}><ul className="small" style={{ maxWidth: 342 }}>{bad.slice(0, 4).map((i) => <li key={i.id}><span className="strong">{i.name}</span>: {i.error}</li>)}</ul></Empty>;
     buttons = <>{again}{drop}</>;
   } else {
-    const videos = items.filter((i) => i.video).length;
-    body = <Empty who="sun" title={`${items.length > 1 ? "All " : ""}${howMany(items.length - videos, videos)} sent`} text={stats.saved > 1e6 ? `You saved ${formatBytes(stats.saved)} of mobile data.` : null} />;
-    buttons = <>{see()}{more}</>;
+    const fresh = items.filter((i) => !i.same), videos = fresh.filter((i) => i.video).length;
+    const twice = stats.same > 0 && `${stats.same} ${stats.same === 1 ? "was" : "were"} already in the album.`;
+    body = <Empty who="sun" title={fresh.length ? `${fresh.length > 1 ? "All " : ""}${howMany(fresh.length - videos, videos)} sent` : "Already in the album"} text={[fresh.length > 0 && twice, stats.saved > 1e6 && `You saved ${formatBytes(stats.saved)} of mobile data.`].filter(Boolean).join(" ") || null} />;
+    buttons = <>{see()}{twice ? <button className="btn s wide" onClick={keepBoth}>Keep {stats.same === 1 ? "the copy" : "the copies"} too</button> : more}</>;
   }
   return (
     <Layer kind="page-layer" label="Sending" onClose={onClose}>

@@ -401,6 +401,7 @@ dialog.leaving::backdrop { animation: fade 200ms var(--ease) reverse forwards; }
 .photos.small { --h: 72px; --g: 3px; }
 .photos.small .play { transform: scale(0.75); left: 2px; bottom: 2px; }
 .tools { display: none; }
+.drive-says { min-height: 56px; display: flex; flex-direction: column; gap: 6px; }
 .zoom { display: flex; height: 48px; border-radius: 24px; background: var(--surface); }
 .zoom button:disabled { opacity: 0.35; cursor: default; }
 .foot { position: fixed; z-index: 9; inset: auto 0 0; display: flex; gap: 12px; padding: 12px 16px calc(var(--bottom) + 8px); background: var(--surface); box-shadow: 0 -4px 16px rgb(34 41 46 / 8%); }
@@ -486,6 +487,25 @@ body:has(.going) .toast { bottom: calc(var(--bottom) + 156px); }
 @media (max-width: 899px) { body:has(.going) .app > main:not(:has(.album)) { padding-bottom: 76px; } } /* the last photos stay free of the pill */
 @media (hover: hover) { .going:hover { background: #f1f4f6; } }
 @media (min-width: 900px) { .going { left: auto; right: 32px; bottom: 32px; } }
+.twice { position: fixed; z-index: 11; left: 16px; right: 16px; bottom: calc(var(--bottom) + 88px); padding: 18px; border-radius: 28px; background: var(--surface); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 16px; animation: up 320ms var(--ease); }
+.twice h2 { font: inherit; font-size: 18px; font-weight: 600; line-height: 1.3; }
+.twice p { font-size: 16px; margin-top: 4px; }
+.twice-top { display: flex; gap: 14px; align-items: flex-start; }
+.twice-pics { display: flex; flex: none; }
+.twice-pics span { width: 56px; height: 56px; border-radius: 14px; overflow: hidden; background: var(--fold); box-shadow: 0 0 0 2px var(--surface); }
+.twice-pics span + span { margin-left: -40px; }
+.twice-pics img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.twice-ways { display: flex; gap: 8px; }
+.twice-ways .btn { flex: 1; white-space: nowrap; }
+.twice-too { padding: 0; }
+@media (min-width: 900px) { .twice { left: auto; right: 32px; bottom: 32px; width: 420px; } }
+.twice ~ .zip { margin-bottom: 220px; }
+.zip { padding-right: 4px; gap: 8px; }
+.zip small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
+.zip button { min-width: 44px; min-height: 44px; display: grid; place-items: center; border-radius: 22px; color: var(--muted); }
+.zip .link { padding: 0 4px; color: var(--primary); font-weight: 600; white-space: nowrap; }
+@media (hover: hover) { .zip:hover { background: var(--surface); } .zip button:hover { background: #f1f4f6; } }
+.going:not(.zip) ~ .zip { margin-bottom: 64px; } /* both at once: one above the other */
 .ring { position: relative; width: 220px; height: 220px; }
 .ring > svg:not(.lucide) { width: 100%; height: 100%; transform: rotate(-90deg); }
 .ring circle { fill: none; stroke: var(--fold); stroke-width: 10; }

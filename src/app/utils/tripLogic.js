@@ -1,6 +1,7 @@
 // Pure trip helpers shared by server routes, client pages and tests.
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 ** 3; // 10 GiB per file
+export const HASH = /^[0-9a-f]{32}$/; // the fingerprint of a file, see md5.js
 export const NAIVE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$/;
 
 // Times are wall-clock "as the camera saw it" with no zone. We store them as UTC and render with timeZone "UTC",
@@ -147,6 +148,37 @@ export function splitParts(items, maxBytes) {
   }
   if (cur.length) parts.push(cur);
   return parts;
+}
+
+/* ---------- links to Google Drive ---------- */
+
+// → { id, key } of a shared folder or file, or null. key: older links need one.
+export function driveLink(text) {
+  const url = URL.parse(String(text || "").trim().replace(/^(?=(drive|docs)\.google\.com\/)/i, "https://"));
+  if (!url || !/^https?:$/.test(url.protocol) || !/^(drive|docs)\.google\.com$/.test(url.hostname)) return null;
+  const id = /\/(?:folders|d)\/([A-Za-z0-9_-]{10,128})(?:\/|$)/.exec(url.pathname)?.[1] || (/^\/(open|uc|folderview)$/.test(url.pathname) && /^[A-Za-z0-9_-]{10,128}$/.exec(url.searchParams.get("id"))?.[0]);
+  const key = /^[A-Za-z0-9_-]{1,64}$/.exec(url.searchParams.get("resourcekey"))?.[0];
+  return id ? { id, ...(key && { key }) } : null;
+}
+
+/* ---------- the same file twice ---------- */
+
+// The name without what a phone or computer adds to a copy: "IMG_1 (1).jpg", "IMG_1 - Copy.jpg" and "IMG_1.HEIC" are all "img_1".
+// "(0)" stays: Samsung gives it to a second photo taken in the same second, which is not a copy.
+export const plainName = (name) => String(name || "").replace(/\.[a-z0-9]{2,5}$/i, "").replace(/(\s*\([1-9]\d?\)|\s*-\s*copy|[ _]copy)+$/i, "").trim().toLowerCase();
+
+// Is this file (name, size and fingerprint, as it lies on the phone) the one the album has as m?
+// Photos from before have no fingerprint: there the size to the last byte and the name must both agree.
+export const sameFile = (f, m) => (m.hash && f.hash ? m.hash === f.hash : m.originalBytes === f.size && plainName(m.name) === plainName(f.name));
+
+// One shot in two qualities, like the photo itself and a small copy of it: the same name, second and shape, and clearly not the same size.
+// → the better one, or null when they are not surely one shot. Two photos of a burst have the same size, so they are never taken for one.
+export function betterCopy(a, b) {
+  const long = (m) => Math.max(m.width, m.height), shape = (m) => m.width / m.height;
+  if (![a, b].every((m) => m.mime_type.startsWith("image/") && m.width && m.height)) return null;
+  if (plainName(a.name) !== plainName(b.name) || Date.parse(a.taken_at) !== Date.parse(b.taken_at)) return null;
+  if (Math.abs(shape(a) / shape(b) - 1) > 0.01 || Math.max(long(a) / long(b), long(b) / long(a)) < 1.1) return null;
+  return long(a) > long(b) ? a : b;
 }
 
 // ZIP paths "<Person>/<name>", made unique per folder ("IMG_1.jpg", "IMG_1 (2).jpg").

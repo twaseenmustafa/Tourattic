@@ -27,7 +27,9 @@ export function createUploadQueue({
   onFinalize = async () => {},
   onChange = () => {},
   concurrency = UPLOAD_CONCURRENCY,
-  preparing = 1, // how many files prepare() may work on
+  preparing = 1, // how many photos prepare() may work on
+  films = 1, // and how many videos, next to the photos
+  filmRoom = 300e6, // bytes of finished videos that may wait in memory. The next one starts below that.
   chunkSize = Infinity, // a whole file in one request: Google keeps what arrived, so a dropped one still continues where it stopped
   maxRetries = 6, // for server errors; network drops retry forever (auto-resume)
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -35,11 +37,13 @@ export function createUploadQueue({
   waitForOnline = () => Promise.resolve(),
 }) {
   const items = [];
-  const ahead = concurrency * 4; // files past "ready": some send, the others open or close their place in Drive, which is only waiting
-  let working = 0;
-  let sending = 0;
+  // working: files past "ready". Some send, the others open or close their place in Drive, which is only waiting.
+  const near = { most: concurrency, working: 0, sending: 0, waiters: [] };
+  // Files that go from one Google Drive to another do not use this phone's internet, so more of them go at once.
+  const far = { most: 16, working: 0, sending: 0, waiters: [] };
+  const laneOf = (i) => (i.file.far ? far : near);
+  const FAR_CHUNK = 32 * 2 ** 20;
   let idleWaiters = [];
-  const sendWaiters = [];
   let nextId = 1;
 
   const finished = () => items.every((i) => i.status === "done" || i.status === "error");
@@ -53,32 +57,35 @@ export function createUploadQueue({
 
   function pump() {
     for (const i of items) {
-      if (working >= ahead) break;
-      if (i.status === "ready") runUpload(i);
+      if (i.status === "ready" && laneOf(i).working < laneOf(i).most * 4) runUpload(i);
     }
     // Only a few finished files wait in memory, so 900 photos never sit there together.
     const now = items.filter((i) => i.status === "compressing");
-    let open = now.filter((i) => !i.video).length;
-    // One video at a time, next to the photos: a long one never holds them up. And never more than two finished ones in memory.
-    let film = now.length > open || items.filter((i) => i.video && i.blob).length > 1;
+    const waiting = items.filter((i) => i.status === "queued");
     let room = concurrency - items.filter((i) => i.status === "ready").length;
-    for (const i of items) {
-      if (room <= 0 || (open >= preparing && film)) break;
-      if (i.status !== "queued" || (i.video ? film : open >= preparing)) continue;
-      i.video ? (film = true) : open++;
-      room--;
-      runPrepare(i);
-    }
+    const start = (list, free) => { for (const i of list.slice(0, Math.max(0, Math.min(free, room)))) { room--; runPrepare(i); } };
+    start(waiting.filter((i) => i.file.far), room);
+    // Videos have lanes of their own: a long one never holds up the photos. The shortest goes first, so it never holds up the others either.
+    // An original lies on the phone's disk, not in memory: it does not count.
+    const held = items.reduce((s, i) => s + (i.video && i.blob && i.blob !== i.file && !i.meta.onDisk ? i.blob.size : 0), 0);
+    if (held < filmRoom) start(waiting.filter((i) => i.video && !i.file.far).sort((a, b) => a.size - b.size), films - now.filter((i) => i.video).length);
+    start(waiting.filter((i) => !i.video && !i.file.far), preparing - now.filter((i) => !i.video).length);
   }
 
   async function runPrepare(item) {
     item.status = "compressing";
     emit();
     try {
-      const { blob, meta } = await prepare(item, (part) => {
+      const { blob, meta, same } = await prepare(item, (part) => {
         item.prepared = part;
         onChange(items);
       });
+      if (same) { // the trip has this very file already
+        item.same = same;
+        item.status = "done";
+        emit();
+        return pump();
+      }
       item.blob = blob;
       item.meta = meta || {};
     } catch {
@@ -93,27 +100,27 @@ export function createUploadQueue({
   }
 
   async function runUpload(item) {
-    working++;
+    laneOf(item).working++;
     item.status = "uploading";
     emit();
     try {
       await upload(item);
     } finally {
-      working--;
+      laneOf(item).working--;
       emit();
       pump();
     }
   }
 
   // One of the few places on the network. Waiting files get theirs in order.
-  async function inSendLane(fn) {
-    if (sending >= concurrency) await new Promise((r) => sendWaiters.push(r));
-    else sending++;
+  async function inSendLane(lane, fn) {
+    if (lane.sending >= lane.most) await new Promise((r) => lane.waiters.push(r));
+    else lane.sending++;
     try {
       return await fn();
     } finally {
-      const next = sendWaiters.shift();
-      next ? next() : sending--;
+      const next = lane.waiters.shift();
+      next ? next() : lane.sending--;
     }
   }
 
@@ -163,8 +170,8 @@ export function createUploadQueue({
 
         do {
           const start = item.sent;
-          const end = Math.min(start + chunkSize, size);
-          const r = await inSendLane(() => transport.putChunk(item.url, item.blob.slice(start, end), start, size, (loaded) => {
+          const end = Math.min(start + (item.file.far ? FAR_CHUNK : chunkSize), size);
+          const r = await inSendLane(laneOf(item), () => transport.putChunk(item.url, item.blob.slice(start, end), start, size, (loaded) => {
             item.progress = start + loaded;
             onChange(items);
           }));
@@ -257,14 +264,15 @@ function part(i) {
 
 // Everything the sending page shows comes from here, so the ring, the number in it and "still to go" always agree.
 export function queueStats(items) {
-  let parts = 0, saved = 0, done = 0, failed = 0, paused = 0, photosLeft = 0, videosLeft = 0;
+  let parts = 0, saved = 0, same = 0, done = 0, failed = 0, paused = 0, photosLeft = 0, videosLeft = 0;
   for (const i of items) {
     parts += part(i);
     if (i.uploadSize != null) saved += i.size - i.uploadSize;
+    if (i.same) same++;
     if (i.status === "done") done++;
     else i.video ? videosLeft++ : photosLeft++;
     if (i.status === "error") failed++;
     if (i.status === "paused") paused++;
   }
-  return { saved, done, failed, paused, photosLeft, videosLeft, count: items.length, fraction: items.length ? parts / items.length : 0 };
+  return { saved, same, done, failed, paused, photosLeft, videosLeft, count: items.length, fraction: items.length ? parts / items.length : 0 };
 }

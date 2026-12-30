@@ -1,5 +1,6 @@
 import { Figtree, Hepta_Slab, Hind_Siliguri } from "next/font/google";
 import Uploads from "./uploads";
+import Zipping from "./zipping";
 import "./globals.css";
 
 const sans = Figtree({ subsets: ["latin"], weight: "variable", variable: "--font-sans", display: "swap" });
@@ -19,7 +20,7 @@ export const viewport = { width: "device-width", initialScale: 1, viewportFit: "
 export default function RootLayout({ children }) {
   return (
     <html lang="en" className={`${sans.variable} ${slab.variable} ${bangla.variable}`}>
-      <body>{children}<Uploads /></body>
+      <body>{children}<Uploads /><Zipping /></body>
     </html>
   );
 }

@@ -1,14 +1,15 @@
 // Browser transport for uploadQueue: raw XHR, because fetch has no upload progress events.
 
-const STALL_MS = 60_000; // abort a chunk that makes no progress for a minute (dead 2G connections hang silently)
+const STALL_MS = 25_000; // nothing moves for this long: the connection is dead, ask again (it continues where it stopped)
+const ANSWER_MS = 90_000; // everything is there, and Google puts a big file together
 
 function send(method, url, { body = null, headers = {}, onBytes } = {}) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     let timer;
-    const arm = () => {
+    const arm = (ms = STALL_MS) => {
       clearTimeout(timer);
-      timer = setTimeout(() => xhr.abort(), STALL_MS);
+      timer = setTimeout(() => xhr.abort(), ms);
     };
     xhr.open(method, url);
     for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
@@ -16,6 +17,7 @@ function send(method, url, { body = null, headers = {}, onBytes } = {}) {
       arm();
       onBytes?.(e.loaded);
     };
+    xhr.upload.onload = () => arm(ANSWER_MS);
     xhr.onload = () => {
       clearTimeout(timer);
       let json = null;

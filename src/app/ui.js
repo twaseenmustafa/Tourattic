@@ -117,6 +117,11 @@ export const GoogleG = () => (
 );
 
 // Short message at the bottom. A popover, so it also shows above an open layer.
+export const Ring = ({ part, r = 100, line = 10 }) => {
+  const around = 2 * Math.PI * r, box = (r + line) * 2;
+  return <svg viewBox={`0 0 ${box} ${box}`} aria-hidden="true">{[0, part].map((p, i) => <circle key={i} cx={box / 2} cy={box / 2} r={r} {...(i && { strokeDasharray: around, strokeDashoffset: around * (1 - p) })} />)}</svg>;
+};
+
 export function useToast() {
   const [msg, say] = useState(null);
   const ref = useRef(null);

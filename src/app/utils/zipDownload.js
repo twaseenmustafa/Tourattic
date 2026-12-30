@@ -1,6 +1,4 @@
-// Client-side ZIP of trip files. Preferred: a service worker streams the ZIP to disk (needs HTTPS or localhost).
-// Fallback: build a Blob in the page (Chrome spills big blobs to disk; parts are kept smaller to be safe).
-import { downloadZip } from "client-zip";
+// What people save as a ZIP, and the worker that brings big files and films. The ZIPs themselves are made in hooks/zips.js.
 import "../../../public/pieces.js"; // the global "pieces"
 import { splitParts, zipPaths } from "./tripLogic";
 import { isApplePhone, isMobile } from "./device";
@@ -25,7 +23,7 @@ export function planZip(media, personName, tripName) {
 }
 
 // The worker that saves. Raise the number after a change in zip-sw.js or pieces.js: browsers that know an older one then change at once.
-const WORKER = "/zip-sw.js?v=3";
+const WORKER = "/zip-sw.js?v=4";
 let ready;
 export function worker() {
   ready ||= (async () => {
@@ -87,18 +85,6 @@ export function saveBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
 
-export async function startZip(code, part) {
-  const files = part.files.map((f) => ({
-    ...fileOf({ ...f, code }),
-    path: f.path,
-    lastModified: f.takenAt ? Date.parse(f.takenAt) : Date.now(),
-  }));
-  if (canStream()) {
-    try {
-      return await save("zip", part.name, files);
-    } catch (err) {
-      console.warn("Streaming ZIP unavailable, building in memory", err);
-    }
-  }
-  saveBlob(await downloadZip(pieces.forZip(files)).blob(), part.name);
-}
+export const zipFiles = (code, part) => part.files.map((f) => ({ ...fileOf({ ...f, code }), path: f.path, lastModified: f.takenAt ? Date.parse(f.takenAt) : Date.now() }));
+// For a ZIP too big to be made first: it is made while the browser saves it.
+export const streamZip = (name, files) => save("zip", name, files);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { exifToNaive, validNaiveTime, driveFileBelongs, splitParts, zipPaths, dayKey, cleanFileName, dateRange, tripLength, albumDays, videoDate, localNaive } from "../src/app/utils/tripLogic.js";
+import { exifToNaive, validNaiveTime, driveFileBelongs, splitParts, zipPaths, dayKey, cleanFileName, dateRange, tripLength, albumDays, videoDate, localNaive, sameFile, plainName, betterCopy, driveLink } from "../src/app/utils/tripLogic.js";
 import { dateOf, findTiff } from "../src/app/utils/photoMeta.js";
 
 const exifDate = (b) => dateOf(findTiff(b));
@@ -109,4 +109,33 @@ test("videoDate reads when a phone video was recorded", async () => {
   const noClock = file(box("ftyp", new Uint8Array(8)), box("moov", mvhd(0)));
   assert.equal(await videoDate(read(noClock), noClock.length), null);
   assert.equal(await videoDate(read(new Uint8Array(4)), 4), null);
+});
+
+test("a copy is found by its fingerprint, and an old photo by size and name together", () => {
+  const f = { name: "IMG_1 (1).jpg", size: 100, hash: "a" };
+  assert.ok(sameFile(f, { name: "other.jpg", originalBytes: 5, hash: "a" }));
+  assert.ok(!sameFile(f, { name: "IMG_1.jpg", originalBytes: 100, hash: "b" }), "another fingerprint is another photo, whatever the name says");
+  assert.ok(sameFile(f, { name: "IMG_1.jpg", originalBytes: 100, hash: null }));
+  assert.ok(!sameFile(f, { name: "IMG_1.jpg", originalBytes: 101, hash: null }));
+  assert.ok(!sameFile(f, { name: "IMG_2.jpg", originalBytes: 100, hash: null }));
+  assert.equal(plainName("a (1) (2).HEIC"), "a");
+  assert.equal(plainName("a - Copy (2).jpg"), "a");
+  assert.notEqual(plainName("20261205_105331(0).jpg"), plainName("20261205_105331.jpg"));
+});
+
+test("of one shot in two qualities the better one stays, and burst photos both stay", () => {
+  const m = (o) => ({ mime_type: "image/jpeg", name: "IMG_1.jpg", taken_at: "2026-12-05T10:53:31Z", width: 2560, height: 1920, ...o });
+  const small = m({ name: "IMG_1 (1).jpg", width: 1600, height: 1200, taken_at: "2026-12-05T10:53:31+00:00" });
+  assert.deepEqual(betterCopy(small, m()), m());
+  assert.equal(betterCopy(m(), m()), null, "the same size: maybe a burst");
+  assert.equal(betterCopy(m({ taken_at: "2026-12-05T10:53:32Z" }), small), null);
+  assert.equal(betterCopy(m({ width: 1920, height: 2560 }), small), null, "another shape: somebody cut it");
+  assert.equal(betterCopy(m({ name: "IMG_2.jpg" }), small), null);
+});
+
+test("only links to Google Drive are understood, and only their ID is used", () => {
+  const id = "1AbCdEfGhIjKlMnOp";
+  for (const l of [`https://drive.google.com/drive/folders/${id}?usp=sharing`, `https://drive.google.com/drive/u/1/folders/${id}`, `https://drive.google.com/file/d/${id}/view`, `drive.google.com/drive/folders/${id}`, `  https://drive.google.com/open?id=${id} `, `https://docs.google.com/uc?export=download&id=${id}`]) assert.equal(driveLink(l)?.id, id, l);
+  assert.deepEqual(driveLink(`https://drive.google.com/drive/folders/${id}?resourcekey=0-abc_D`), { id, key: "0-abc_D" });
+  for (const l of ["", null, "hello", id, `https://drive.google.com.evil.test/drive/folders/${id}`, `https://evil.test/drive/folders/${id}`, `javascript:alert(1)//drive.google.com/folders/${id}`, "https://drive.google.com/drive/my-drive", "https://drive.google.com/drive/folders/a'b", `https://drive.google.com/open?id=../../${id}`]) assert.equal(driveLink(l), null, l);
 });

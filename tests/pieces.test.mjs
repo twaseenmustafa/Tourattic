@@ -118,3 +118,16 @@ test("one file the relay does not know comes from our server, the others stay wi
   same(await all());
   assert.ok(!seen.urls.includes("/api/t/abc/media/m1"));
 });
+
+test("a ZIP goes on without a photo that was deleted, and stops for one that breaks", async () => {
+  assert.equal(typeof pieces.forZip, "function");
+  const old = { fetch: globalThis.fetch, has: pieces.grants.get("Z") };
+  pieces.grants.set("Z", Promise.resolve(null));
+  globalThis.fetch = async (u) => (/gone/.test(u) ? new Response(null, { status: 404 }) : new Response(new Uint8Array(10)));
+  const f = (id) => ({ code: "Z", id, size: 10, path: id, lastModified: 0 }), names = [], lost = [];
+  let told = 0;
+  for await (const x of pieces.forZip([f("a"), f("gone"), f("b")], lost, (n) => (told += n))) { names.push(x.name); for await (const _ of x.input); }
+  assert.deepEqual([names, lost.map((x) => x.id), told], [["a", "b"], ["gone"], 20]);
+  await assert.rejects(async () => { for await (const x of pieces.forZip([f("gone")])) for await (const _ of x.input); }, /404/);
+  globalThis.fetch = old.fetch;
+});

@@ -59,7 +59,7 @@ export function FromDrive({ trip, link: given = "", onClose }) {
                 <p className="strong cut">{found.name}</p>
                 <p className="muted num">{!files.length ? "No photos or videos in here." : !fresh.length ? "Everything is already in the album." : `${count(fresh)}, ${formatBytes(fresh.reduce((s, f) => s + f.size, 0))}`}</p>
                 {twice > 0 && <button type="button" className="item twice-too" role="switch" aria-checked={all} onClick={() => setAll(!all)}><span className="grow num">Add {twice} {twice === 1 ? "duplicate" : "duplicates"} too<small>Left out, they take no space</small></span><span className="switch" /></button>}
-                {found.more && <p className="muted">This folder is very big. Add these first, then paste the link again.</p>}
+                {found.more && <p className="muted">This folder is very big, so this is only a part. For the rest, paste the links of the folders inside it.</p>}
               </>
               : id ? <><div className="bone" style={{ width: 160, height: 22, borderRadius: 11 }} /><div className="bone" style={{ width: 230, height: 22, borderRadius: 11 }} /><span className="sr">Looking…</span></>
               : <p className="muted">It must be shared with “Anyone with the link”.</p>}

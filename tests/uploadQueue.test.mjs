@@ -340,5 +340,12 @@ test("a file that Drive has whole but never finishes is started again, without a
   q.add([makeFile("a.jpg", KB, 3)]);
   while (!done.length && asked < 50) await new Promise((r) => setTimeout(r, 2));
   assert.deepEqual(done, ["a.jpg"]);
-  assert.ok(asked <= 6, `asked ${asked} times`);
+  assert.ok(asked <= 10, `asked ${asked} times`);
+  // Never finished at all: it ends as "not sent", and was not sent whole again and again.
+  const f = fakeGoogle(), never = async () => ({ status: 308, range: `bytes=0-${KB - 1}` });
+  const p = createUploadQueue({ transport: { ...f.transport, putChunk: never, queryStatus: never }, prepare: async (i) => ({ blob: i.file, meta: {} }), sleep: () => new Promise((r) => setImmediate(r)) });
+  p.add([makeFile("b.jpg", KB, 4)]);
+  await p.whenIdle();
+  assert.equal(p.items[0].status, "error");
+  assert.ok(f.stats.sessions <= 2);
 });

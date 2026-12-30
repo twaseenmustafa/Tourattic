@@ -425,13 +425,19 @@ const pictures = (day) => { const only = day.list.filter((m) => !isVideo(m)), su
 // One day: its photo, its name, and below them the five colours of that photo.
 export function DayCard({ title, text, photo, onColours, ...rest }) {
   const [colours, setColours] = useState([]);
+  const [broken, setBroken] = useState(0); // Google makes the small picture of a new photo within a minute: look again a few times, like a Tile
+  useEffect(() => {
+    if (!broken || broken > 4) return;
+    const t = setTimeout(() => setBroken((n) => -n), 12_000);
+    return () => clearTimeout(t);
+  }, [broken]);
   const Tag = rest.onClick ? "button" : "div";
   const read = (img) => { const c = coloursOf(img); if (c.length) { setColours(c); onColours?.(c); } };
   // A picture that was there before React sends no load event.
   const first = useCallback((img) => img?.complete && img.naturalWidth && read(img), []);
   return (
     <Tag className="day" {...rest}>
-      <span className="day-pic"><img ref={first} src={photo} alt="" onLoad={(e) => read(e.target)} onError={(e) => (e.target.hidden = true)} /></span>
+      <span className="day-pic">{broken <= 0 && <img key={photo} ref={first} src={photo} alt="" onLoad={(e) => read(e.target)} onError={() => setBroken((n) => 1 - n)} />}</span>
       <span className="day-name"><span className="slab">{title}</span><span>{text}</span></span>
       <span className="strip" aria-hidden="true">{Array.from({ length: 5 }, (_, i) => <i key={i} style={{ background: colours[i % colours.length] }} />)}</span>
     </Tag>

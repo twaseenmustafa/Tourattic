@@ -205,7 +205,7 @@ function Album({ code, trip, reload }) {
     const known = (data?.media || []).map((m) => withLook({ ...m, code }));
     const have = new Set(known.map((m) => m.id));
     const more = arrived.filter((m) => !have.has(m.id) && !(m.at < at)); // not in a newer list: somebody deleted it
-    return more.length ? [...known, ...more].sort((a, b) => (a.takenAt.slice(0, 19) < b.takenAt.slice(0, 19) ? -1 : 1)) : known;
+    return more.length ? [...known, ...more].sort((a, b) => Date.parse(a.takenAt) - Date.parse(b.takenAt)) : known;
   }, [data, at, arrived, code]);
   const still = useRef(list);
   if (!layer) still.current = list;

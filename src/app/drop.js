@@ -28,11 +28,11 @@ async function filesOf(data) {
   return out;
 }
 
-/** onFiles(files, code). cards: they must be let go over a trip's card. */
-export function Drop({ onFiles, cards, say }) {
+/** onFiles(files, code). cards: they must be let go over a trip's card. toCards: opens the page with the cards. */
+export function Drop({ onFiles, cards, toCards, say }) {
   const [on, setOn] = useState(false);
   const box = useRef(null), then = useRef();
-  then.current = { onFiles, say };
+  then.current = { onFiles, toCards, say };
   useEffect(() => {
     let own = false, card = null, timer; // own: a picture of this page is being pulled, not a file
     const mark = (next) => { if (card === next) return; card?.classList.remove("dropping"); card = next; card?.classList.add("dropping"); };
@@ -43,6 +43,7 @@ export function Drop({ onFiles, cards, say }) {
       e.preventDefault(); // or the browser would open the file in place of the site
       setOn(true);
       if (cards) mark(e.target.closest?.(".trip"));
+      if (cards && !document.querySelector(".trip")) then.current.toCards();
       e.dataTransfer.dropEffect = cards && !card ? "none" : "copy";
       clearTimeout(timer);
       timer = setTimeout(end, 400); // it comes many times a second while files are above the page

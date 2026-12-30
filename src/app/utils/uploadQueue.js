@@ -129,6 +129,7 @@ export function createUploadQueue({
     let netErrors = 0;
     let lostChecks = 0;
     let refused = 0;
+    let whole = 0;
     let needsSync = false;
     const size = item.uploadSize;
 
@@ -191,13 +192,12 @@ export function createUploadQueue({
           if (r.status !== 308) throw Object.assign(new Error(`Upload failed (${r.status})`), { status: r.status });
           item.sent = parseRange(r.range);
           item.progress = item.sent;
-          serverErrors = 0;
-          netErrors = 0;
+          if (item.sent < size) serverErrors = netErrors = 0;
           emit();
         } while (item.sent < size);
-        // Every byte is there, but Drive does not finish the file. Wait and ask again; the third time start over.
+        // Every byte is there, but Drive does not finish the file. Wait longer each time (a big film takes a while), start over once, then say so.
         if (item.url && !item.result) {
-          if (++refused > 2) item.url = null;
+          if (++whole === 5) item.url = null;
           throw Object.assign(new Error("Upload failed (308)"), { status: 503 });
         }
       } catch (err) {
